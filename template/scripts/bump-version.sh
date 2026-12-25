@@ -43,7 +43,30 @@ if [[ $old == "$new" ]]; then
   exit 1
 fi
 
-sed -i "0,/^version = \"$old\"/s//version = \"$new\"/" cli/Cargo.toml
+python3 - "$old" "$new" <<'PY'
+import pathlib
+import sys
+
+old, new = sys.argv[1], sys.argv[2]
+path = pathlib.Path("cli/Cargo.toml")
+lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+old_line = f'version = "{old}"'
+new_line = f'version = "{new}"'
+in_package = False
+done = False
+for index, line in enumerate(lines):
+    stripped = line.strip()
+    if stripped.startswith("["):
+        in_package = stripped == "[package]"
+        continue
+    if in_package and not done and line.startswith(old_line):
+        lines[index] = new_line + line[len(old_line):]
+        done = True
+if not done:
+    print(f"bump-version: no [package] {old_line} line in cli/Cargo.toml", file=sys.stderr)
+    raise SystemExit(1)
+path.write_text("".join(lines), encoding="utf-8")
+PY
 
 python3 - "$new" <<'PY'
 import pathlib
