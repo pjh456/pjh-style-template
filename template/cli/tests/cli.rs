@@ -295,6 +295,38 @@ fn check_human_output_shows_fix_and_summary() {
 }
 
 #[test]
+fn check_only_and_skip_filter_rules() {
+    let dir = sentinel_dir();
+    let count = |extra: &[&str]| -> usize {
+        let mut args = vec!["check", "--json"];
+        args.extend_from_slice(extra);
+        let output = cli()
+            .current_dir(dir.path())
+            .args(&args)
+            .output()
+            .expect("run cli");
+        assert!(
+            output.status.success(),
+            "stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let report = json_report(&output);
+        report["findings"].as_array().expect("findings array").len()
+    };
+    assert_eq!(count(&["--only", "__TOPIC__"]), 1);
+    assert_eq!(count(&["--only", "nomatch"]), 0);
+    assert_eq!(count(&["--skip", "__TOPIC__"]), 0);
+    assert_eq!(count(&["--only", "__TOPIC__", "--skip", "__TOPIC__"]), 0);
+
+    let output = cli()
+        .current_dir(dir.path())
+        .args(["check", "--only", ""])
+        .output()
+        .expect("run cli");
+    assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
 fn check_findings_sorted_by_path_line_code_message() {
     let dir = repo(&[
         ("b.md", "__TOPIC__.example.violation first\nplain\n"),

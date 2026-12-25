@@ -71,7 +71,7 @@ printf '# probe\n' > probe.md
 "$bin" check --strict probe.md >/dev/null
 printf 'hello\n' | "$bin" check --stdin --strict --name probe.md >/dev/null
 
-# Report contract: sentinel findings and exit codes.
+# Report contract: sentinel findings, filtering, and exit codes.
 printf 'top\ndocument.example.violation marker\n' > sentinel.md
 "$bin" check --json sentinel.md > "$tmp/sentinel.json"
 if ! python3 -c 'import json, sys; data = json.load(open(sys.argv[1])); assert data["schema_version"] == "1"; assert data["summary"] == {"errors": 0, "warnings": 1}; f = data["findings"][0]; assert f["code"] == "document.example.rule"; assert f["severity"] == "warning"; assert f["path"] == "sentinel.md"; assert f["line"] == 2; assert f["message"] == "example rule sentinel found"; assert f["fix"] == "remove the document.example.violation marker"' "$tmp/sentinel.json"; then
@@ -95,6 +95,26 @@ if [[ "$human" != *"  fix: remove the document.example.violation marker"* ]]; th
 fi
 if [[ "$human" != *"0 error(s), 1 warning(s)"* ]]; then
   echo "test-template: human summary is wrong: $human" >&2
+  exit 1
+fi
+
+count_findings() {
+  "$bin" check --json "$@" sentinel.md | grep -c '"code":' || true
+}
+if [[ $(count_findings --only document) -ne 1 ]]; then
+  echo "test-template: --only document did not keep the finding" >&2
+  exit 1
+fi
+if [[ $(count_findings --only nomatch) -ne 0 ]]; then
+  echo "test-template: --only nomatch kept findings" >&2
+  exit 1
+fi
+if [[ $(count_findings --skip document) -ne 0 ]]; then
+  echo "test-template: --skip document kept findings" >&2
+  exit 1
+fi
+if [[ $(count_findings --only document --skip document) -ne 0 ]]; then
+  echo "test-template: --only with matching --skip kept findings" >&2
   exit 1
 fi
 

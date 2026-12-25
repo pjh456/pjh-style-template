@@ -10,7 +10,7 @@ pub mod report;
 pub mod rules;
 
 pub use context::{Context, LoadOptions, SourceFile};
-pub use report::{check, CheckReport, Summary};
+pub use report::{check, check_with_options, CheckOptions, CheckReport, Summary};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -154,5 +154,42 @@ mod tests {
         }
         assert!(report.has_findings());
         assert!(!report.has_errors());
+    }
+
+    #[test]
+    fn check_with_options_filters_rules() {
+        let ctx = Context::from_text("doc.md", "__TOPIC__.example.violation\n");
+        let findings = |only: Vec<String>, skip: Vec<String>| {
+            check_with_options(
+                &ctx,
+                &CheckOptions {
+                    only,
+                    skip: skip.clone(),
+                },
+            )
+            .expect("check runs")
+        };
+        assert_eq!(
+            findings(vec!["__TOPIC__".into()], Vec::new())
+                .findings
+                .len(),
+            1
+        );
+        assert_eq!(
+            findings(vec!["nomatch".into()], Vec::new()).findings.len(),
+            0
+        );
+        assert_eq!(
+            findings(Vec::new(), vec!["__TOPIC__".into()])
+                .findings
+                .len(),
+            0
+        );
+        assert_eq!(
+            findings(vec!["__TOPIC__".into()], vec!["__TOPIC__".into()])
+                .findings
+                .len(),
+            0
+        );
     }
 }

@@ -7,7 +7,9 @@ use std::process::ExitCode;
 use anyhow::Context as _;
 use clap::{Parser, Subcommand};
 use semver::Version;
-use __CRATE_NAME__::{check, rules, rules_markdown, Context, LoadOptions};
+use __CRATE_NAME__::{
+    check_with_options, rules, rules_markdown, CheckOptions, Context, LoadOptions,
+};
 
 #[derive(Parser)]
 #[command(name = "__CLI_BIN__", version, about = "Checks for __SKILL_NAME__")]
@@ -29,6 +31,12 @@ enum Command {
         /// Logical path for the stdin document; requires --stdin.
         #[arg(long, requires = "stdin", default_value = "<stdin>")]
         name: String,
+        /// Run only rules whose code starts with this prefix; repeatable.
+        #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
+        only: Vec<String>,
+        /// Skip rules whose code starts with this prefix; repeatable.
+        #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
+        skip: Vec<String>,
         /// Print findings as JSON.
         #[arg(long)]
         json: bool,
@@ -63,12 +71,17 @@ fn main() -> ExitCode {
             paths,
             stdin,
             name,
+            only,
+            skip,
             json,
             strict,
-        } => match run_check(&paths, stdin, &name, json, strict) {
-            Ok(code) => code,
-            Err(error) => fail(&error),
-        },
+        } => {
+            let options = CheckOptions { only, skip };
+            match run_check(&paths, stdin, &name, options, json, strict) {
+                Ok(code) => code,
+                Err(error) => fail(&error),
+            }
+        }
         Command::Rules { markdown, json } => run_rules(markdown, json),
         Command::Require { min, json } => run_require(&min, json),
     }
@@ -102,6 +115,7 @@ fn run_check(
     paths: &[PathBuf],
     stdin: bool,
     name: &str,
+    options: CheckOptions,
     json: bool,
     strict: bool,
 ) -> anyhow::Result<ExitCode> {
@@ -119,7 +133,7 @@ fn run_check(
         };
         Context::from_paths(&paths, &LoadOptions::default())?
     };
-    let report = check(&ctx)?;
+    let report = check_with_options(&ctx, &options)?;
     if json {
         let text = serde_json::to_string_pretty(&report).context("cannot serialize report")?;
         emit(&text);
