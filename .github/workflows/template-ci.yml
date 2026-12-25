@@ -20,6 +20,9 @@ jobs:
         with:
           components: rustfmt, clippy
       - name: Check scripts
-        run: bash -n scripts/new-skill.sh scripts/test-template.sh
+        run: |
+          bash -n scripts/new-skill.sh scripts/test-template.sh
+          bash -n template/scripts/bump-version.sh
+          sh -n template/install.sh
       - name: Test template generation and CLI
         run: scripts/test-template.sh

@@ -41,7 +41,7 @@ jobs:
           workspaces: ${{ inputs.cli_dir }}
       - name: Run clippy
         working-directory: ${{ inputs.cli_dir }}
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --all-targets --locked -- -D warnings
 
   test:
     strategy:
@@ -58,7 +58,7 @@ jobs:
           workspaces: ${{ inputs.cli_dir }}
       - name: Run tests
         working-directory: ${{ inputs.cli_dir }}
-        run: cargo test --all-targets
+        run: cargo test --all-targets --locked
 
   docs:
     runs-on: ubuntu-latest
