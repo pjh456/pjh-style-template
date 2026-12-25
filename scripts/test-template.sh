@@ -25,7 +25,7 @@ fi
 
 cd "$tmp/pjh-document-style"
 
-if grep -R --exclude-dir=.git --exclude-dir=target -nE '__[A-Z_]+__' .; then
+if grep -R --exclude-dir=.git -nE '__[A-Z_]+__' .; then
   echo "test-template: placeholder left in generated repository" >&2
   exit 1
 fi

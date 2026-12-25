@@ -36,7 +36,17 @@ if [[ -e "$dest" ]]; then
 fi
 
 mkdir -p "$dest"
-cp -R "$template_dir/." "$dest/"
+python3 - "$template_dir" "$dest" <<'PY'
+import shutil
+import sys
+
+shutil.copytree(
+    sys.argv[1],
+    sys.argv[2],
+    dirs_exist_ok=True,
+    ignore=shutil.ignore_patterns(".git", "target", "__pycache__", "*.pyc"),
+)
+PY
 
 python3 - "$dest" "$topic" "$skill" "$cli" "$crate" <<'PY'
 import pathlib
@@ -87,6 +97,7 @@ created $dest
   cli:   $cli
 next:
   fill the real rules in SKILL.md, references/, and templates/
-  cd $dest && cargo test --manifest-path cli/Cargo.toml
+  python3 scripts/check-docs.py --write
+  cargo test --manifest-path cli/Cargo.toml --locked
   git add . && git commit
 EOF
