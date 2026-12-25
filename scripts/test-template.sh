@@ -208,4 +208,33 @@ if [[ $bad_code -ne 2 ]]; then
   exit 1
 fi
 
+# Docs sync: rules.md tracks CLI output, and version references track
+# cli/Cargo.toml.
+python3 scripts/check-docs.py --check --binary "$bin" >/dev/null
+
+printf 'stale row\n' >> references/rules.md
+set +e
+docs_out=$(python3 scripts/check-docs.py --check --binary "$bin" 2>&1)
+docs_code=$?
+set -e
+if [[ $docs_code -ne 1 ]] || [[ "$docs_out" != *references/rules.md* ]]; then
+  echo "test-template: dirty rules.md check failed to report (code $docs_code)" >&2
+  exit 1
+fi
+
+python3 scripts/check-docs.py --write --binary "$bin" >/dev/null
+python3 scripts/check-docs.py --check --binary "$bin" >/dev/null
+
+sed -i 's/require --min 0\.1\.0/require --min 9.9.9/' SKILL.md
+set +e
+ver_out=$(python3 scripts/check-docs.py --check --binary "$bin" 2>&1)
+ver_code=$?
+set -e
+if [[ $ver_code -ne 1 ]] || [[ "$ver_out" != *SKILL.md* ]]; then
+  echo "test-template: stale SKILL.md version check failed to report (code $ver_code)" >&2
+  exit 1
+fi
+sed -i 's/require --min 9\.9\.9/require --min 0.1.0/' SKILL.md
+python3 scripts/check-docs.py --check --binary "$bin" >/dev/null
+
 echo "test-template: ok"

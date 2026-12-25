@@ -51,6 +51,14 @@ __CLI_BIN__ check --strict
 __CLI_BIN__ rules --markdown
 ```
 
+## Docs sync
+
+`references/rules.md` is generated from `__CLI_BIN__ rules --markdown`. Run
+`python3 scripts/check-docs.py --write` to regenerate it, and
+`python3 scripts/check-docs.py --check` (what CI runs) to fail when the
+table drifts or when version references in `SKILL.md`, `README.md`, and
+`install.sh` disagree with `cli/Cargo.toml`.
+
 ## Configuration
 
 `__CLI_BIN__ check` reads `.pjh-style.toml`, discovered by walking upward
