@@ -1,0 +1,56 @@
+# __SKILL_NAME__
+
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
+
+Agent skill that writes and checks __TOPIC__ in pjh456's style. Trigger
+it naturally with phrases like "pjh __TOPIC__ style" or "apply pjh
+__TOPIC__ rules"; there is no need to name the skill.
+
+## Features
+
+- Rule-driven skill with a companion Rust CLI (`__CLI_BIN__`).
+- Rules live in `references/` and are loaded only when needed.
+- Fill-in templates live in `templates/` and keep the output shape
+  consistent.
+- `__CLI_BIN__ check --strict` is the deterministic gate for the style.
+- Shared CI and release workflows come from `pjh-style-template`.
+
+## Structure
+
+- [SKILL.md](SKILL.md) — workflow, hard rules, and self-check; always
+  loaded.
+- `references/` — rule catalog; start at
+  [references/README.md](references/README.md).
+- `templates/` — fill-in templates; start at
+  [templates/README.md](templates/README.md).
+- [cli/](cli/Cargo.toml) — `__CLI_BIN__` library and binary.
+
+## Installation
+
+Install the skill with the skills CLI:
+
+```sh
+npx skills add pjh456/__SKILL_NAME__
+npx skills add pjh456/__SKILL_NAME__ -g
+```
+
+Build the CLI from a checkout:
+
+```sh
+cargo install --path cli
+__CLI_BIN__ require --min 0.1.0
+```
+
+Release binaries are attached to `v*` tags.
+
+## Checks
+
+```sh
+__CLI_BIN__ check --strict
+```
+
+## License
+
+Distributed under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE),
+SPDX identifier `LicenseRef-MITNC-1.0`. See [LICENSE](LICENSE) for the
+full terms.

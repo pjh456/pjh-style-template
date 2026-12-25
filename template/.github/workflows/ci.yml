@@ -1,0 +1,14 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: pjh456/pjh-style-template/.github/workflows/skill-ci.yml@v1
+    with:
+      cli_dir: cli

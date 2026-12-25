@@ -1,0 +1,15 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    uses: pjh456/pjh-style-template/.github/workflows/skill-release.yml@v1
+    with:
+      cli_dir: cli
+      binary: __CLI_BIN__
