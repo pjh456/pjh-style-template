@@ -11,6 +11,10 @@ GitHub Actions workflows that every generated skill calls.
 - `template/` — a complete new-skill repository: `SKILL.md`, `README.md`,
   `LICENSE`, `references/`, `templates/`, `.gitignore`, a Rust CLI crate,
   and thin caller workflows.
+- `template/cli/` — rule registry design: one rule per module under
+  `src/rules/`, a shared `Context`, `Finding` builders, and
+  `cli rules --markdown` to export the rule table for
+  `references/rules.md`.
 - `scripts/new-skill.sh` — copies the template, replaces placeholders,
   and initializes git. Example:
   ```sh
@@ -60,6 +64,11 @@ The script strips an optional `pjh-` prefix and `-style` suffix from
 `<topic>`, rejects names outside `[a-z0-9]+(-[a-z0-9]+)*`, and refuses
 to write into a non-empty destination. After generation, fill the real
 rules in `SKILL.md`, `references/`, and `templates/`, then commit.
+
+To add a CLI rule, create one module under `cli/src/rules/`, implement
+`Rule` with `meta()` and `check()`, and add it to the registry in
+`cli/src/rules/mod.rs`. `check()` runs every registered rule and
+`rules --markdown` prints the metadata table for `references/rules.md`.
 
 Do not create new skills through GitHub's "Use this template" button:
 the generated repository would copy the shared workflows into itself.
