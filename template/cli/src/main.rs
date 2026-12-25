@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use __CRATE_NAME__::{check, Severity};
+use __CRATE_NAME__::{check, rules, rules_markdown, Severity};
 use semver::Version;
 
 #[derive(Parser)]
@@ -33,6 +33,15 @@ enum Command {
         #[arg(long)]
         strict: bool,
     },
+    /// List registered rules.
+    Rules {
+        /// Print the rule table as Markdown.
+        #[arg(long, conflicts_with = "json")]
+        markdown: bool,
+        /// Print rule metadata as JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Fail when this binary is older than the required version.
     Require {
         /// Minimum supported version, for example 0.1.0.
@@ -48,6 +57,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     match cli.command {
         Command::Check { root, json, strict } => run_check(&root, json, strict),
+        Command::Rules { markdown, json } => run_rules(markdown, json),
         Command::Require { min, json } => run_require(&min, json),
     }
 }
@@ -87,6 +97,33 @@ fn run_check(root: &Path, json: bool, strict: bool) -> ExitCode {
     } else {
         ExitCode::SUCCESS
     }
+}
+
+fn run_rules(markdown: bool, json: bool) -> ExitCode {
+    if markdown {
+        print!("{}", rules_markdown());
+        return ExitCode::SUCCESS;
+    }
+    if json {
+        let metas: Vec<_> = rules().iter().map(|rule| rule.meta()).collect();
+        match serde_json::to_string_pretty(&metas) {
+            Ok(text) => println!("{text}"),
+            Err(error) => {
+                eprintln!("rules: cannot serialize rules: {error}");
+                return ExitCode::from(2);
+            }
+        }
+        return ExitCode::SUCCESS;
+    }
+    for rule in rules() {
+        let meta = rule.meta();
+        let severity = match meta.severity {
+            Severity::Error => "error",
+            Severity::Warning => "warning",
+        };
+        println!("{}: {} ({})", meta.code, meta.title, severity);
+    }
+    ExitCode::SUCCESS
 }
 
 fn run_require(min: &str, json: bool) -> ExitCode {

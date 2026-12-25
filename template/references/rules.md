@@ -1,8 +1,9 @@
 # Rules
 
-Rule catalog for __SKILL_NAME__. Every CLI finding code maps to one row;
-keep the codes in sync with `cli/src/lib.rs`.
+Rule catalog for __SKILL_NAME__. Generate the table with
+`__CLI_BIN__ rules --markdown`; the registry under `cli/src/rules/` is
+the source of truth.
 
-| Code | Rule | Severity | Check |
-| --- | --- | --- | --- |
-| `__TOPIC__.example.rule` | <Rule statement.> | error | <Which CLI check enforces it.> |
+| Code | Rule | Severity |
+| --- | --- | --- |
+| `__TOPIC__.example.rule` | Example rule placeholder | warning |

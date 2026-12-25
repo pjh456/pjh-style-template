@@ -23,7 +23,8 @@ __TOPIC__ rules"; there is no need to name the skill.
   [references/README.md](references/README.md).
 - `templates/` — fill-in templates; start at
   [templates/README.md](templates/README.md).
-- [cli/](cli/Cargo.toml) — `__CLI_BIN__` library and binary.
+- [cli/](cli/Cargo.toml) — `__CLI_BIN__` library and binary; rules
+  live in `cli/src/rules/`.
 
 ## Installation
 
@@ -47,6 +48,7 @@ Release binaries are attached to `v*` tags.
 
 ```sh
 __CLI_BIN__ check --strict
+__CLI_BIN__ rules --markdown
 ```
 
 ## License

@@ -41,10 +41,20 @@ cargo test --manifest-path cli/Cargo.toml --all-targets
 cargo build --manifest-path cli/Cargo.toml
 
 bin="$tmp/pjh-document-style/cli/target/debug/pjh-document-cli"
-if [[ "$("$bin" check --strict --json)" != *'"files_checked": 0'* ]]; then
+check_json=$("$bin" check --strict --json)
+if ! python3 -c 'import json, sys; data = json.loads(sys.argv[1]); assert isinstance(data["files_checked"], int) and isinstance(data["findings"], list)' "$check_json" 2>/dev/null; then
   echo "test-template: check report is not valid JSON" >&2
   exit 1
 fi
+if [[ "$("$bin" rules --markdown)" != *'`document.example.rule`'* ]]; then
+  echo "test-template: rules markdown is missing the example rule" >&2
+  exit 1
+fi
+if [[ "$("$bin" rules --json)" != *'"code": "document.example.rule"'* ]]; then
+  echo "test-template: rules JSON is missing the example rule" >&2
+  exit 1
+fi
+"$bin" rules >/dev/null
 "$bin" require --min 0.1.0 >/dev/null
 "$bin" require --min 0.1.0 --json >/dev/null
 
