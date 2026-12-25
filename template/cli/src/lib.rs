@@ -4,12 +4,11 @@
 //! rules stay unit-testable and other tools can embed them.
 
 use serde::Serialize;
-use std::path::Path;
 
-mod context;
-mod rules;
+pub mod context;
+pub mod rules;
 
-pub use context::{Context, SourceFile};
+pub use context::{Context, LoadOptions, SourceFile};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -105,15 +104,14 @@ pub fn rules() -> &'static [&'static dyn Rule] {
     rules::all()
 }
 
-/// Run all registered rules against `root` and collect findings.
-pub fn check(root: &Path) -> CheckReport {
-    let ctx = Context::load(root);
+/// Run all registered rules against `ctx` and collect findings.
+pub fn check(ctx: &Context) -> CheckReport {
     let mut report = CheckReport {
         files_checked: ctx.files().len(),
         findings: Vec::new(),
     };
     for rule in rules() {
-        report.findings.extend(rule.check(&ctx));
+        report.findings.extend(rule.check(ctx));
     }
     report
 }
@@ -154,7 +152,11 @@ mod tests {
             let meta = rule.meta();
             assert!(!meta.code.is_empty());
             assert!(!meta.title.is_empty());
-            assert!(codes.insert(meta.code), "duplicate rule code: {}", meta.code);
+            assert!(
+                codes.insert(meta.code),
+                "duplicate rule code: {}",
+                meta.code
+            );
         }
     }
 

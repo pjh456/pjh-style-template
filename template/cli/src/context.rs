@@ -1,7 +1,18 @@
 //! Repository snapshot loaded once and shared by all rules.
 
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+
+use anyhow::Context as _;
+
+/// Options for [`Context::from_paths`].
+#[derive(Debug, Clone, Default)]
+pub struct LoadOptions {
+    /// Glob patterns skipped during traversal. Unused until the config
+    /// phase; Phase 1 only applies the default skipped directory names.
+    pub ignore: Vec<String>,
+}
 
 #[derive(Debug, Clone)]
 pub struct SourceFile {
@@ -10,6 +21,13 @@ pub struct SourceFile {
 }
 
 impl SourceFile {
+    pub fn new(path: impl Into<PathBuf>, text: impl Into<String>) -> Self {
+        SourceFile {
+            path: path.into(),
+            text: text.into(),
+        }
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -21,24 +39,58 @@ impl SourceFile {
 
 #[derive(Debug)]
 pub struct Context {
-    root: PathBuf,
     files: Vec<SourceFile>,
 }
 
+/// Directory names skipped during traversal, independent of the working
+/// directory.
+const SKIP_DIRS: [&str; 8] = [
+    ".git",
+    "target",
+    "node_modules",
+    "dist",
+    "build",
+    ".cache",
+    "vendor",
+    ".venv",
+];
+
 impl Context {
-    /// Load UTF-8 files under `root`, skipping build and vendor directories.
-    pub fn load(root: &Path) -> Self {
+    /// Load every explicit path into one context, sorted by display path.
+    ///
+    /// Each path may be a directory or a regular file. Explicit path errors
+    /// (missing, unreadable, non-UTF-8) fail; directory traversal skips
+    /// symlinks and non-UTF-8 files and propagates other IO errors.
+    pub fn from_paths(paths: &[PathBuf], _options: &LoadOptions) -> anyhow::Result<Self> {
         let mut files = Vec::new();
-        collect_files(root, root, &mut files);
-        files.sort_by(|left, right| left.path.cmp(&right.path));
-        Context {
-            root: root.to_path_buf(),
-            files,
+        for path in paths {
+            let meta = fs::metadata(path)
+                .with_context(|| format!("cannot read path {}", path.display()))?;
+            if meta.is_dir() {
+                let mut prefix = normalize(path);
+                prefix = prefix.trim_end_matches('/').to_string();
+                if prefix == "." {
+                    prefix.clear();
+                }
+                collect_dir(path, &prefix, &mut files)?;
+            } else if meta.is_file() {
+                let text = fs::read_to_string(path)
+                    .with_context(|| format!("cannot read file {}", path.display()))?;
+                files.push(SourceFile::new(normalize(path), text));
+            } else {
+                anyhow::bail!("path is neither a file nor a directory: {}", path.display());
+            }
         }
+        files.sort_by(|left, right| left.path.cmp(&right.path));
+        Ok(Context { files })
     }
 
-    pub fn root(&self) -> &Path {
-        &self.root
+    /// Wrap one in-memory document, e.g. stdin named by `--name`.
+    pub fn from_text(name: impl Into<String>, text: impl Into<String>) -> Self {
+        let name: String = name.into();
+        Context {
+            files: vec![SourceFile::new(name, text)],
+        }
     }
 
     pub fn files(&self) -> &[SourceFile] {
@@ -46,35 +98,96 @@ impl Context {
     }
 }
 
-fn collect_files(root: &Path, dir: &Path, files: &mut Vec<SourceFile>) {
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(_) => return,
-    };
-    for entry in entries.flatten() {
+fn collect_dir(root: &Path, prefix: &str, files: &mut Vec<SourceFile>) -> anyhow::Result<()> {
+    let entries =
+        fs::read_dir(root).with_context(|| format!("cannot read directory {}", root.display()))?;
+    for entry in entries {
+        let entry = entry.with_context(|| format!("cannot read entry in {}", root.display()))?;
+        let file_type = entry
+            .file_type()
+            .with_context(|| format!("cannot read type of {}", entry.path().display()))?;
+        if file_type.is_symlink() {
+            continue;
+        }
         let path = entry.path();
-        let file_type = match entry.file_type() {
-            Ok(file_type) => file_type,
-            Err(_) => continue,
-        };
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
+        let name = entry.file_name().to_string_lossy().into_owned();
         if file_type.is_dir() {
-            if matches!(
-                name.as_ref(),
-                ".git" | "target" | "node_modules" | "dist" | "build"
-            ) {
+            if SKIP_DIRS.contains(&name.as_str()) {
                 continue;
             }
-            collect_files(root, &path, files);
+            let child = join_display(prefix, &name);
+            collect_dir(&path, child.as_str(), files)?;
         } else if file_type.is_file() {
-            if let Ok(text) = fs::read_to_string(&path) {
-                let relative = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
-                files.push(SourceFile {
-                    path: relative,
-                    text,
-                });
-            }
+            let display = join_display(prefix, &name);
+            let text = match fs::read_to_string(&path) {
+                Ok(text) => text,
+                Err(error) if error.kind() == ErrorKind::InvalidData => continue,
+                Err(error) => {
+                    return Err(
+                        anyhow::Error::new(error).context(format!("cannot read file {display}"))
+                    )
+                }
+            };
+            files.push(SourceFile::new(display, text));
         }
+    }
+    Ok(())
+}
+
+/// Normalize a supplied path for display: `/` separators, one leading `./`
+/// stripped. Returns `.` for the current directory itself.
+fn normalize(path: &Path) -> String {
+    let text = path.to_string_lossy().replace('\\', "/");
+    text.strip_prefix("./").unwrap_or(&text).to_string()
+}
+
+/// Join a directory display prefix and an entry name with `/`.
+fn join_display(prefix: &str, name: &str) -> String {
+    if prefix.is_empty() {
+        name.to_string()
+    } else {
+        format!("{prefix}/{name}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_strips_leading_dot_slash() {
+        assert_eq!(normalize(Path::new("./README.md")), "README.md");
+        assert_eq!(normalize(Path::new("docs/README.md")), "docs/README.md");
+        assert_eq!(normalize(Path::new(".")), ".");
+        assert_eq!(normalize(Path::new("a\\b\\c.md")), "a/b/c.md");
+    }
+
+    #[test]
+    fn from_text_is_one_file() {
+        let ctx = Context::from_text("doc.md", "text");
+        assert_eq!(ctx.files().len(), 1);
+        assert_eq!(ctx.files()[0].path(), Path::new("doc.md"));
+        assert_eq!(ctx.files()[0].text(), "text");
+    }
+
+    #[test]
+    fn from_paths_sorts_and_keeps_directory_prefix() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        fs::create_dir(dir.path().join("docs")).expect("create docs");
+        fs::write(dir.path().join("docs/b.md"), "b").expect("write b");
+        fs::write(dir.path().join("docs/a.md"), "a").expect("write a");
+        let root = format!("{}/", dir.path().join("docs").display());
+        let ctx = Context::from_paths(&[PathBuf::from(root)], &LoadOptions::default())
+            .expect("load docs");
+        let paths: Vec<String> = ctx
+            .files()
+            .iter()
+            .map(|file| file.path().to_string_lossy().into_owned())
+            .collect();
+        let prefix = dir.path().join("docs").to_string_lossy().replace('\\', "/");
+        assert_eq!(
+            paths,
+            vec![format!("{prefix}/a.md"), format!("{prefix}/b.md")]
+        );
     }
 }

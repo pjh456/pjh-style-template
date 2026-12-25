@@ -1,19 +1,16 @@
 //! __CLI_BIN__ — CLI for __SKILL_NAME__.
 
-use std::path::Path;
+use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use anyhow::Context as _;
 use clap::{Parser, Subcommand};
-use __CRATE_NAME__::{check, rules, rules_markdown, Severity};
 use semver::Version;
+use __CRATE_NAME__::{check, rules, rules_markdown, Context, LoadOptions, Severity};
 
 #[derive(Parser)]
-#[command(
-    name = "__CLI_BIN__",
-    version,
-    about = "Checks for __SKILL_NAME__"
-)]
+#[command(name = "__CLI_BIN__", version, about = "Checks for __SKILL_NAME__")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -21,11 +18,17 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Check a repository and report findings.
+    /// Check the given files or directories and report findings.
     Check {
-        /// Repository root.
-        #[arg(default_value = ".")]
-        root: PathBuf,
+        /// Files or directories to check; defaults to the current directory.
+        #[arg(conflicts_with = "stdin")]
+        paths: Vec<PathBuf>,
+        /// Read one UTF-8 document from stdin instead of paths.
+        #[arg(long)]
+        stdin: bool,
+        /// Logical path for the stdin document; requires --stdin.
+        #[arg(long, requires = "stdin", default_value = "<stdin>")]
+        name: String,
         /// Print findings as JSON.
         #[arg(long)]
         json: bool,
@@ -56,60 +59,108 @@ enum Command {
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match cli.command {
-        Command::Check { root, json, strict } => run_check(&root, json, strict),
+        Command::Check {
+            paths,
+            stdin,
+            name,
+            json,
+            strict,
+        } => match run_check(&paths, stdin, &name, json, strict) {
+            Ok(code) => code,
+            Err(error) => fail(&error),
+        },
         Command::Rules { markdown, json } => run_rules(markdown, json),
         Command::Require { min, json } => run_require(&min, json),
     }
 }
 
-fn run_check(root: &Path, json: bool, strict: bool) -> ExitCode {
-    let report = check(root);
-    if json {
-        match serde_json::to_string_pretty(&report) {
-            Ok(text) => println!("{text}"),
-            Err(error) => {
-                eprintln!("check: cannot serialize report: {error}");
-                return ExitCode::from(2);
-            }
+/// Print one diagnostic line and exit with the argument-error code.
+fn fail(error: &anyhow::Error) -> ExitCode {
+    eprintln!("error: {error:#}");
+    ExitCode::from(2)
+}
+
+/// Write one line to stdout, exiting quietly on a closed pipe (`| head`).
+fn emit(line: &str) {
+    emit_raw(&format!("{line}\n"));
+}
+
+fn emit_raw(text: &str) {
+    let stdout = io::stdout();
+    let mut out = stdout.lock();
+    match out.write_all(text.as_bytes()) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => std::process::exit(0),
+        Err(error) => {
+            eprintln!("error: cannot write output: {error}");
+            std::process::exit(2);
         }
+    }
+}
+
+fn run_check(
+    paths: &[PathBuf],
+    stdin: bool,
+    name: &str,
+    json: bool,
+    strict: bool,
+) -> anyhow::Result<ExitCode> {
+    let ctx = if stdin {
+        let mut text = String::new();
+        io::stdin()
+            .read_to_string(&mut text)
+            .context("cannot read stdin as UTF-8 text")?;
+        Context::from_text(name, text)
+    } else {
+        let paths = if paths.is_empty() {
+            vec![PathBuf::from(".")]
+        } else {
+            paths.to_vec()
+        };
+        Context::from_paths(&paths, &LoadOptions::default())?
+    };
+    let report = check(&ctx);
+    if json {
+        let text = serde_json::to_string_pretty(&report).context("cannot serialize report")?;
+        emit(&text);
     } else if report.findings.is_empty() {
-        println!("checked {} files: ok", report.files_checked);
+        emit(&format!("checked {} files: ok", report.files_checked));
     } else {
         for finding in &report.findings {
             let severity = match finding.severity {
                 Severity::Error => "error",
                 Severity::Warning => "warning",
             };
-            println!(
+            emit(&format!(
                 "{}:{}: {}: {} [{}]",
                 finding.path, finding.line, severity, finding.message, finding.code
-            );
+            ));
         }
-        println!(
+        emit(&format!(
             "checked {} files: {} finding(s)",
             report.files_checked,
             report.findings.len()
-        );
+        ));
     }
     let failed = report.has_errors() || (strict && report.has_findings());
-    if failed {
+    Ok(if failed {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS
-    }
+    })
 }
 
 fn run_rules(markdown: bool, json: bool) -> ExitCode {
     if markdown {
-        print!("{}", rules_markdown());
+        emit_raw(&rules_markdown());
         return ExitCode::SUCCESS;
     }
     if json {
         let metas: Vec<_> = rules().iter().map(|rule| rule.meta()).collect();
         match serde_json::to_string_pretty(&metas) {
-            Ok(text) => println!("{text}"),
+            Ok(text) => emit(&text),
             Err(error) => {
-                eprintln!("rules: cannot serialize rules: {error}");
+                eprintln!("error: cannot serialize rules: {error}");
                 return ExitCode::from(2);
             }
         }
@@ -121,7 +172,7 @@ fn run_rules(markdown: bool, json: bool) -> ExitCode {
             Severity::Error => "error",
             Severity::Warning => "warning",
         };
-        println!("{}: {} ({})", meta.code, meta.title, severity);
+        emit(&format!("{}: {} ({})", meta.code, meta.title, severity));
     }
     ExitCode::SUCCESS
 }

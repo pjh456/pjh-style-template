@@ -7,6 +7,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/pjh-style-template.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
 bash -n "$root/scripts/new-skill.sh"
+bash -n "$root/scripts/test-template.sh"
 
 if "$root/scripts/new-skill.sh" 'bad topic' "$tmp/bad" >/dev/null 2>&1; then
   echo "test-template: invalid topic was accepted" >&2
@@ -34,11 +35,16 @@ if [[ ! -f cli/src/lib.rs ]] || [[ ! -f cli/src/main.rs ]]; then
   exit 1
 fi
 
-cargo fmt --manifest-path cli/Cargo.toml --all -- --check
-cargo clippy --manifest-path cli/Cargo.toml --all-targets -- -D warnings
-cargo test --manifest-path cli/Cargo.toml --all-targets
+if [[ ! -f cli/Cargo.lock ]]; then
+  echo "test-template: generated Cargo.lock is missing" >&2
+  exit 1
+fi
 
-cargo build --manifest-path cli/Cargo.toml
+cargo fmt --manifest-path cli/Cargo.toml --all -- --check
+cargo clippy --manifest-path cli/Cargo.toml --all-targets --locked -- -D warnings
+cargo test --manifest-path cli/Cargo.toml --all-targets --locked
+
+cargo build --manifest-path cli/Cargo.toml --locked
 
 bin="$tmp/pjh-document-style/cli/target/debug/pjh-document-cli"
 check_json=$("$bin" check --strict --json)
@@ -57,5 +63,27 @@ fi
 "$bin" rules >/dev/null
 "$bin" require --min 0.1.0 >/dev/null
 "$bin" require --min 0.1.0 --json >/dev/null
+
+# Input layer: single file, stdin, and a missing path with no partial report.
+printf '# probe\n' > probe.md
+"$bin" check --strict probe.md >/dev/null
+printf 'hello\n' | "$bin" check --stdin --strict --name probe.md >/dev/null
+
+set +e
+out=$("$bin" check --json "$tmp/does-not-exist" 2>"$tmp/missing.err")
+code=$?
+set -e
+if [[ $code -ne 2 ]]; then
+  echo "test-template: missing path exit code $code, want 2" >&2
+  exit 1
+fi
+if [[ -n $out ]]; then
+  echo "test-template: missing path printed a report" >&2
+  exit 1
+fi
+if ! grep -q '^error: ' "$tmp/missing.err"; then
+  echo "test-template: missing path has no error line on stderr" >&2
+  exit 1
+fi
 
 echo "test-template: ok"

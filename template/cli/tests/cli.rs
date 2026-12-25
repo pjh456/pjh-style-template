@@ -1,0 +1,237 @@
+//! Integration tests for the generated CLI binary.
+
+use std::fs;
+use std::process::Output;
+
+use assert_cmd::Command;
+use tempfile::TempDir;
+
+fn cli() -> Command {
+    Command::cargo_bin("__CLI_BIN__").expect("CLI binary is built")
+}
+
+fn json_report(output: &Output) -> serde_json::Value {
+    serde_json::from_slice(&output.stdout).expect("stdout is valid JSON")
+}
+
+fn repo(files: &[(&str, &str)]) -> TempDir {
+    let dir = TempDir::new().expect("temp dir");
+    for (name, text) in files {
+        let path = dir.path().join(name);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).expect("parent dir");
+        }
+        fs::write(&path, text).expect("write file");
+    }
+    dir
+}
+
+#[test]
+fn check_directory_counts_files() {
+    let dir = repo(&[("a.md", "alpha\n"), ("sub/b.md", "beta\n")]);
+    let output = cli()
+        .args(["check", "--json", dir.path().to_str().unwrap()])
+        .output()
+        .expect("run cli");
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report = json_report(&output);
+    assert_eq!(report["files_checked"], 2);
+    assert_eq!(
+        report["findings"].as_array().expect("findings array").len(),
+        0
+    );
+}
+
+#[test]
+fn check_empty_directory_is_ok() {
+    let dir = TempDir::new().expect("temp dir");
+    let output = cli()
+        .args(["check", "--json", dir.path().to_str().unwrap()])
+        .output()
+        .expect("run cli");
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(json_report(&output)["files_checked"], 0);
+}
+
+#[test]
+fn check_single_file_and_multiple_paths() {
+    let dir = repo(&[
+        ("solo.md", "one\n"),
+        ("more/c.md", "three\n"),
+        ("more/d.md", "four\n"),
+    ]);
+    let solo = dir.path().join("solo.md");
+    let output = cli()
+        .args(["check", "--json", solo.to_str().unwrap()])
+        .output()
+        .expect("run cli");
+    assert!(output.status.success());
+    assert_eq!(json_report(&output)["files_checked"], 1);
+
+    let output = cli()
+        .args([
+            "check",
+            "--json",
+            solo.to_str().unwrap(),
+            dir.path().join("more").to_str().unwrap(),
+        ])
+        .output()
+        .expect("run cli");
+    assert!(output.status.success());
+    assert_eq!(json_report(&output)["files_checked"], 3);
+}
+
+#[test]
+fn check_default_path_is_current_dir() {
+    let dir = repo(&[("only.md", "x\n")]);
+    let output = cli()
+        .args(["check", "--json"])
+        .current_dir(dir.path())
+        .output()
+        .expect("run cli");
+    assert!(output.status.success());
+    assert_eq!(json_report(&output)["files_checked"], 1);
+}
+
+#[test]
+fn check_stdin_reads_one_document() {
+    let output = cli()
+        .args(["check", "--stdin", "--name", "doc.md", "--json"])
+        .write_stdin("hello\n")
+        .output()
+        .expect("run cli");
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(json_report(&output)["files_checked"], 1);
+
+    let output = cli()
+        .args(["check", "--stdin", "--json"])
+        .write_stdin("hello\n")
+        .output()
+        .expect("run cli");
+    assert!(output.status.success());
+    assert_eq!(json_report(&output)["files_checked"], 1);
+}
+
+#[test]
+fn check_stdin_flag_conflicts() {
+    let dir = repo(&[("a.md", "a\n")]);
+    let output = cli()
+        .args(["check", "--stdin", dir.path().to_str().unwrap()])
+        .output()
+        .expect("run cli");
+    assert_eq!(output.status.code(), Some(2));
+
+    let output = cli()
+        .args(["check", "--name", "x.md"])
+        .output()
+        .expect("run cli");
+    assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
+fn check_missing_path_exits_2_without_report() {
+    let dir = repo(&[]);
+    let missing = dir.path().join("nope.md");
+    assert!(!missing.exists());
+    let output = cli()
+        .args(["check", "--json", missing.to_str().unwrap()])
+        .output()
+        .expect("run cli");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty(), "stdout must stay empty on error");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.starts_with("error: "), "stderr: {stderr}");
+}
+
+#[test]
+fn check_explicit_non_utf8_file_exits_2() {
+    let dir = TempDir::new().expect("temp dir");
+    let path = dir.path().join("bad.md");
+    fs::write(&path, [0xff_u8, 0xfe, 0x00]).expect("write bytes");
+    let output = cli()
+        .args(["check", "--json", path.to_str().unwrap()])
+        .output()
+        .expect("run cli");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.starts_with("error: "), "stderr: {stderr}");
+}
+
+#[test]
+fn check_walk_skips_default_dirs_and_non_utf8_files() {
+    let dir = repo(&[
+        ("keep.md", "keep\n"),
+        ("target/hidden.txt", "hidden\n"),
+        ("node_modules/dep.js", "dep\n"),
+        ("dist/built.md", "built\n"),
+        (".cache/c.txt", "cache\n"),
+        ("vendor/v.txt", "vendor\n"),
+        (".venv/w.txt", "venv\n"),
+        ("build/b.txt", "build\n"),
+        (".git/g.txt", "git\n"),
+    ]);
+    fs::write(dir.path().join("binary.md"), [0xff_u8, 0xfe]).expect("write bytes");
+    let output = cli()
+        .args(["check", "--json", dir.path().to_str().unwrap()])
+        .output()
+        .expect("run cli");
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(json_report(&output)["files_checked"], 1);
+}
+
+#[test]
+fn check_strict_fails_on_findings() {
+    // The example rule has no findings yet, so strict mode only proves the
+    // exit code path stays wired: no findings means success.
+    let dir = repo(&[("a.md", "a\n")]);
+    let output = cli()
+        .args(["check", "--strict", dir.path().to_str().unwrap()])
+        .output()
+        .expect("run cli");
+    assert!(output.status.success());
+}
+
+#[test]
+fn rules_lists_example_rule() {
+    let output = cli().args(["rules"]).output().expect("run cli");
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("__TOPIC__.example.rule"),
+        "stdout: {stdout}"
+    );
+
+    let output = cli()
+        .args(["rules", "--markdown"])
+        .output()
+        .expect("run cli");
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("| `__TOPIC__.example.rule` |"),
+        "stdout: {stdout}"
+    );
+
+    let output = cli().args(["rules", "--json"]).output().expect("run cli");
+    assert!(output.status.success());
+    let metas: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    let code = metas[0]["code"].as_str().expect("code");
+    assert!(code.starts_with("__TOPIC__."), "code: {code}");
+}
