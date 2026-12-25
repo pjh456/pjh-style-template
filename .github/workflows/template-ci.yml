@@ -24,5 +24,6 @@ jobs:
           bash -n scripts/new-skill.sh scripts/test-template.sh
           bash -n template/scripts/bump-version.sh
           sh -n template/install.sh
+          python3 -c 'import ast, pathlib; ast.parse(pathlib.Path("template/scripts/check-docs.py").read_text(encoding="utf-8"))'
       - name: Test template generation and CLI
         run: scripts/test-template.sh
