@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 HISTORICAL_MARKER = "docs-drift: historical-version"
 SEMVER = r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?"
-TOKEN_RE = re.compile(rf"\b{SEMVER}\b")
+TOKEN_RE = re.compile(rf"\bv?{SEMVER}\b")
 PACKAGE_VERSION_RE = re.compile(rf"^{SEMVER}$")
 MIN_GATE_RE = re.compile(rf"require\s+--min\s+v?{SEMVER}")
 
@@ -83,7 +83,8 @@ def check_version_refs(version: str) -> list[str]:
             if HISTORICAL_MARKER in line:
                 continue
             for token in TOKEN_RE.findall(line):
-                if token != version:
+                bare = token[1:] if token.startswith("v") else token
+                if bare != version:
                     problems.append(
                         f"{name}:{number}: version {token} != {version} in cli Cargo.toml"
                     )

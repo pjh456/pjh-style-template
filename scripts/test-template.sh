@@ -225,16 +225,18 @@ fi
 python3 scripts/check-docs.py --write --binary "$bin" >/dev/null
 python3 scripts/check-docs.py --check --binary "$bin" >/dev/null
 
-sed -i 's/require --min 0\.1\.0/require --min 9.9.9/' SKILL.md
+sed -i 's/require --min 0\.1\.0/require --min v9.9.9/' SKILL.md
 set +e
 ver_out=$(python3 scripts/check-docs.py --check --binary "$bin" 2>&1)
 ver_code=$?
 set -e
 if [[ $ver_code -ne 1 ]] || [[ "$ver_out" != *SKILL.md* ]]; then
-  echo "test-template: stale SKILL.md version check failed to report (code $ver_code)" >&2
+  echo "test-template: stale v-prefixed SKILL.md version check failed to report (code $ver_code)" >&2
   exit 1
 fi
-sed -i 's/require --min 9\.9\.9/require --min 0.1.0/' SKILL.md
+sed -i 's/require --min v9\.9\.9/require --min v0.1.0/' SKILL.md
+python3 scripts/check-docs.py --check --binary "$bin" >/dev/null
+sed -i 's/require --min v0\.1\.0/require --min 0.1.0/' SKILL.md
 python3 scripts/check-docs.py --check --binary "$bin" >/dev/null
 
 echo "test-template: ok"
