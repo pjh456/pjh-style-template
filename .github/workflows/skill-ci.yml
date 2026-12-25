@@ -59,3 +59,15 @@ jobs:
       - name: Run tests
         working-directory: ${{ inputs.cli_dir }}
         run: cargo test --all-targets
+
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ${{ inputs.cli_dir }}
+      - name: Check docs and version sync
+        run: python3 scripts/check-docs.py --check --cli-dir "${{ inputs.cli_dir }}"
