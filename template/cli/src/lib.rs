@@ -5,10 +5,12 @@
 
 use serde::Serialize;
 
+pub mod config;
 pub mod context;
 pub mod report;
 pub mod rules;
 
+pub use config::Config;
 pub use context::{Context, LoadOptions, SourceFile};
 pub use report::{check, check_with_options, CheckOptions, CheckReport, Summary};
 

@@ -51,6 +51,26 @@ __CLI_BIN__ check --strict
 __CLI_BIN__ rules --markdown
 ```
 
+## Configuration
+
+`__CLI_BIN__ check` reads `.pjh-style.toml`, discovered by walking upward
+from the current directory. `--config <PATH>` loads exactly that file; a
+missing or broken config exits `2` with one `error:` line and no report.
+
+```toml
+version = 1
+ignore = ["__TOPIC__/**", "*.generated.md"]
+
+[rules]
+disable = ["__TOPIC__.example"]
+```
+
+- `version` must be `1`; unknown keys, invalid globs, and empty
+  `rules.disable` entries are errors.
+- `ignore` globs skip files found while walking directories; explicitly
+  passed files are always checked.
+- `rules.disable` drops rules by code prefix, even when `--only` matches.
+
 ## License
 
 Distributed under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE),

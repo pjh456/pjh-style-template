@@ -130,6 +130,46 @@ if [[ $(count_findings --only document --skip document) -ne 0 ]]; then
   exit 1
 fi
 
+# Configuration: discovery disables rules (stdin too), --config replaces
+# discovery, and broken configs are exit-2 errors with no report.
+printf 'version = 1\n\n[rules]\ndisable = ["document"]\n' > .pjh-style.toml
+if [[ $(count_findings) -ne 0 ]]; then
+  echo "test-template: discovered config did not disable the rule" >&2
+  exit 1
+fi
+if [[ $(count_findings --only document) -ne 0 ]]; then
+  echo "test-template: config disable lost to --only" >&2
+  exit 1
+fi
+if [[ $(printf 'x\ndocument.example.violation\n' | "$bin" check --stdin --json | grep -c '"code":') -ne 0 ]]; then
+  echo "test-template: stdin check ignored the discovered config" >&2
+  exit 1
+fi
+printf 'version = 1\n' > plain.toml
+if [[ $(count_findings --config plain.toml) -ne 1 ]]; then
+  echo "test-template: --config did not replace discovery" >&2
+  exit 1
+fi
+set +e
+out=$("$bin" check --json --config missing.toml sentinel.md 2>"$tmp/cfg.err")
+cfg_code=$?
+printf 'version = 9\n' > bad.toml
+"$bin" check --json --config bad.toml sentinel.md >/dev/null 2>&1
+bad_cfg_code=$?
+set -e
+if [[ $cfg_code -ne 2 ]]; then
+  echo "test-template: missing --config exit code $cfg_code, want 2" >&2
+  exit 1
+fi
+if [[ -n $out ]] || ! grep -q '^error: ' "$tmp/cfg.err"; then
+  echo "test-template: missing --config printed a report or no error line" >&2
+  exit 1
+fi
+if [[ $bad_cfg_code -ne 2 ]]; then
+  echo "test-template: bad config exit code $bad_cfg_code, want 2" >&2
+  exit 1
+fi
+
 set +e
 out=$("$bin" check --json "$tmp/does-not-exist" 2>"$tmp/missing.err")
 code=$?

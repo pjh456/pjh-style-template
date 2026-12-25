@@ -5,12 +5,13 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use anyhow::Context as _;
+use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 
 /// Options for [`Context::from_paths`].
 #[derive(Debug, Clone, Default)]
 pub struct LoadOptions {
-    /// Glob patterns skipped during traversal. Unused until the config
-    /// phase; Phase 1 only applies the default skipped directory names.
+    /// Glob patterns skipped during directory traversal. Explicit file
+    /// arguments are always checked; invalid patterns fail the load.
     pub ignore: Vec<String>,
 }
 
@@ -61,7 +62,8 @@ impl Context {
     /// Each path may be a directory or a regular file. Explicit path errors
     /// (missing, unreadable, non-UTF-8) fail; directory traversal skips
     /// symlinks and non-UTF-8 files and propagates other IO errors.
-    pub fn from_paths(paths: &[PathBuf], _options: &LoadOptions) -> anyhow::Result<Self> {
+    pub fn from_paths(paths: &[PathBuf], options: &LoadOptions) -> anyhow::Result<Self> {
+        let ignore = compile_ignore(&options.ignore)?;
         let mut files = Vec::new();
         for path in paths {
             let meta = fs::metadata(path)
@@ -72,7 +74,7 @@ impl Context {
                 if prefix == "." {
                     prefix.clear();
                 }
-                collect_dir(path, &prefix, &mut files)?;
+                collect_dir(path, &prefix, &ignore, &mut files)?;
             } else if meta.is_file() {
                 let text = fs::read_to_string(path)
                     .with_context(|| format!("cannot read file {}", path.display()))?;
@@ -98,7 +100,12 @@ impl Context {
     }
 }
 
-fn collect_dir(root: &Path, prefix: &str, files: &mut Vec<SourceFile>) -> anyhow::Result<()> {
+fn collect_dir(
+    root: &Path,
+    prefix: &str,
+    ignore: &GlobSet,
+    files: &mut Vec<SourceFile>,
+) -> anyhow::Result<()> {
     let entries =
         fs::read_dir(root).with_context(|| format!("cannot read directory {}", root.display()))?;
     for entry in entries {
@@ -116,9 +123,12 @@ fn collect_dir(root: &Path, prefix: &str, files: &mut Vec<SourceFile>) -> anyhow
                 continue;
             }
             let child = join_display(prefix, &name);
-            collect_dir(&path, child.as_str(), files)?;
+            collect_dir(&path, child.as_str(), ignore, files)?;
         } else if file_type.is_file() {
             let display = join_display(prefix, &name);
+            if ignore.is_match(&display) {
+                continue;
+            }
             let text = match fs::read_to_string(&path) {
                 Ok(text) => text,
                 Err(error) if error.kind() == ErrorKind::InvalidData => continue,
@@ -132,6 +142,18 @@ fn collect_dir(root: &Path, prefix: &str, files: &mut Vec<SourceFile>) -> anyhow
         }
     }
     Ok(())
+}
+
+/// Compile ignore globs once per load; an invalid pattern fails the load.
+fn compile_ignore(patterns: &[String]) -> anyhow::Result<GlobSet> {
+    let mut builder = GlobSetBuilder::new();
+    for pattern in patterns {
+        let glob = GlobBuilder::new(pattern.as_str())
+            .build()
+            .with_context(|| format!("invalid ignore glob {pattern:?}"))?;
+        builder.add(glob);
+    }
+    builder.build().context("invalid ignore globs")
 }
 
 /// Normalize a supplied path for display: `/` separators, one leading `./`
@@ -188,6 +210,45 @@ mod tests {
         assert_eq!(
             paths,
             vec![format!("{prefix}/a.md"), format!("{prefix}/b.md")]
+        );
+    }
+
+    #[test]
+    fn from_paths_applies_ignore_to_traversal_only() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        fs::create_dir(dir.path().join("gen")).expect("create gen");
+        fs::write(dir.path().join("keep.md"), "k").expect("write keep");
+        fs::write(dir.path().join("gen/skip.md"), "s").expect("write skip");
+        fs::write(dir.path().join("deep.skip.md"), "d").expect("write deep");
+        let options = LoadOptions {
+            ignore: vec!["**/gen/**".into(), "**/*.skip.md".into()],
+        };
+        let ctx = Context::from_paths(&[PathBuf::from(dir.path())], &options).expect("load dir");
+        let paths: Vec<String> = ctx
+            .files()
+            .iter()
+            .map(|file| file.path().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(paths.len(), 1, "paths: {paths:?}");
+        assert!(paths[0].ends_with("keep.md"), "paths: {paths:?}");
+
+        let skipped = dir.path().join("gen/skip.md");
+        let ctx = Context::from_paths(&[skipped], &options).expect("load explicit file");
+        assert_eq!(ctx.files().len(), 1);
+    }
+
+    #[test]
+    fn from_paths_rejects_invalid_ignore_glob() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        fs::write(dir.path().join("a.md"), "a").expect("write a");
+        let options = LoadOptions {
+            ignore: vec!["[bad".into()],
+        };
+        let error =
+            Context::from_paths(&[PathBuf::from(dir.path())], &options).expect_err("invalid glob");
+        assert!(
+            error.to_string().contains("invalid ignore glob"),
+            "{error:#}"
         );
     }
 }
