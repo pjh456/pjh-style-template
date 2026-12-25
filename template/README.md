@@ -78,6 +78,20 @@ __CLI_BIN__ rules --markdown
 table drifts or when version references in `SKILL.md`, `README.md`, and
 `install.sh` disagree with `cli/Cargo.toml`.
 
+## Release
+
+Cut a release with a version bump that syncs every reference in one
+step:
+
+```sh
+scripts/bump-version.sh X.Y.Z
+```
+
+It updates `cli/Cargo.toml`, the root package in `cli/Cargo.lock`, and
+the version references in `SKILL.md`, `README.md`, and `install.sh`,
+then runs the docs drift check. Review the diff, commit it, and push
+the matching `vX.Y.Z` tag to publish.
+
 ## Configuration
 
 `__CLI_BIN__ check` reads `.pjh-style.toml`, discovered by walking upward

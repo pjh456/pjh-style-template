@@ -31,11 +31,12 @@ if grep -R --exclude-dir=.git --exclude-dir=target -nE '__[A-Z_]+__' .; then
 fi
 
 # Install script: executable, POSIX-clean, argument contract, real names.
-if [[ ! -x install.sh ]]; then
-  echo "test-template: install.sh is not executable" >&2
+if [[ ! -x install.sh ]] || [[ ! -x scripts/bump-version.sh ]]; then
+  echo "test-template: install.sh or bump-version.sh is not executable" >&2
   exit 1
 fi
 sh -n install.sh
+bash -n scripts/bump-version.sh
 if [[ $(sh install.sh --help) != *usage* ]]; then
   echo "test-template: install.sh --help has no usage text" >&2
   exit 1
@@ -264,6 +265,35 @@ fi
 sed -i 's/require --min v9\.9\.9/require --min v0.1.0/' SKILL.md
 python3 scripts/check-docs.py --check --binary "$bin" >/dev/null
 sed -i 's/require --min v0\.1\.0/require --min 0.1.0/' SKILL.md
+python3 scripts/check-docs.py --check --binary "$bin" >/dev/null
+
+# Version bump: bad args are argument errors; a good bump rewrites
+# Cargo.toml, Cargo.lock, and the doc references, and the drift check
+# stays green.
+set +e
+bash scripts/bump-version.sh >/dev/null 2>&1
+no_arg_code=$?
+bash scripts/bump-version.sh 1.2 >/dev/null 2>&1
+bad_bump_code=$?
+set -e
+if [[ $no_arg_code -ne 2 ]]; then
+  echo "test-template: missing bump version exit code $no_arg_code, want 2" >&2
+  exit 1
+fi
+if [[ $bad_bump_code -ne 2 ]]; then
+  echo "test-template: bad bump version exit code $bad_bump_code, want 2" >&2
+  exit 1
+fi
+
+bash scripts/bump-version.sh 0.2.0 >/dev/null
+grep -q '^version = "0.2.0"' cli/Cargo.toml
+if ! grep -A1 '^name = "pjh-document-cli"$' cli/Cargo.lock | grep -q '^version = "0.2.0"$'; then
+  echo "test-template: Cargo.lock root version was not bumped" >&2
+  exit 1
+fi
+cargo metadata --manifest-path cli/Cargo.toml --locked --no-deps --format-version 1 >/dev/null
+grep -q 'require --min 0.2.0' SKILL.md
+grep -q 'v0.2.0' README.md
 python3 scripts/check-docs.py --check --binary "$bin" >/dev/null
 
 echo "test-template: ok"
