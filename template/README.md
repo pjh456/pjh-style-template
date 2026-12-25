@@ -28,6 +28,25 @@ __TOPIC__ rules"; there is no need to name the skill.
 
 ## Installation
 
+Install the CLI with the installer (macOS and Linux, checksum
+verified):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/pjh456/__SKILL_NAME__/main/install.sh | sh
+```
+
+It downloads the latest release for your platform, verifies the SHA-256
+checksum, and installs into `~/.local/bin`. Pin a version or pick a
+directory with `--version` and `--bin-dir`:
+
+```sh
+sh install.sh --version v0.1.0 --bin-dir ~/.local/bin
+```
+
+On Windows there is no installer path; download the `.zip` for your
+target from the release page, extract it, and put the `.exe` on your
+PATH.
+
 Install the skill with the skills CLI:
 
 ```sh

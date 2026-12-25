@@ -10,8 +10,11 @@ being applied.
 
 ## Workflow
 
-1. **Check the CLI.** Run `__CLI_BIN__ require --min 0.1.0`. If it
-   fails, stop and tell the user to upgrade the CLI.
+1. **Check the CLI.** Run `command -v __CLI_BIN__`. If the CLI is
+   missing, stop and tell the user to install it with
+   `curl -fsSL https://raw.githubusercontent.com/pjh456/__SKILL_NAME__/main/install.sh | sh`.
+   If the CLI is present, run `__CLI_BIN__ require --min 0.1.0`; if
+   that fails, stop and tell the user to upgrade with the same command.
 2. **Read before acting.** Read the target input and the matching file
    under `references/`; never draft from filenames or memory.
 3. **Apply the rules.** Use the template under `templates/` when the

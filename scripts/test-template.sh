@@ -30,6 +30,33 @@ if grep -R --exclude-dir=.git --exclude-dir=target -nE '__[A-Z_]+__' .; then
   exit 1
 fi
 
+# Install script: executable, POSIX-clean, argument contract, real names.
+if [[ ! -x install.sh ]]; then
+  echo "test-template: install.sh is not executable" >&2
+  exit 1
+fi
+sh -n install.sh
+if [[ $(sh install.sh --help) != *usage* ]]; then
+  echo "test-template: install.sh --help has no usage text" >&2
+  exit 1
+fi
+set +e
+sh install.sh --nope >/dev/null 2>&1
+unknown_arg_code=$?
+sh install.sh --version >/dev/null 2>&1
+missing_value_code=$?
+set -e
+if [[ $unknown_arg_code -ne 2 ]]; then
+  echo "test-template: unknown arg exit code $unknown_arg_code, want 2" >&2
+  exit 1
+fi
+if [[ $missing_value_code -ne 2 ]]; then
+  echo "test-template: missing --version value exit code $missing_value_code, want 2" >&2
+  exit 1
+fi
+grep -q 'pjh456/pjh-document-style' install.sh
+grep -q 'pjh-document-cli' install.sh
+
 if [[ ! -f cli/src/lib.rs ]] || [[ ! -f cli/src/main.rs ]]; then
   echo "test-template: generated CLI sources are missing" >&2
   exit 1
