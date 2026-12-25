@@ -206,7 +206,11 @@ fn run_check(
         }
     };
     let report = check_with_options(&ctx, &options)?;
-    emit(&report_format(args.format, args.json).render(&report)?);
+    let text = report_format(args.format, args.json).render(&report)?;
+    // An empty render (clean GitHub output) prints nothing, not a blank line.
+    if !text.is_empty() {
+        emit(&text);
+    }
     let failed = report.has_errors() || (args.strict && report.has_findings());
     Ok(if failed {
         ExitCode::from(1)

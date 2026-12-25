@@ -360,6 +360,19 @@ fn check_formats_match_cli_output() {
 }
 
 #[test]
+fn check_github_clean_input_is_empty_text() {
+    let dir = repo(&[("clean.md", "clean\n")]);
+    let mut s = Session::new(dir.path());
+    let resp = s.call(
+        1,
+        "tools/call",
+        json!({"name": "check", "arguments": {"format": "github"}}),
+    );
+    assert_eq!(resp["result"]["isError"], false, "{resp}");
+    assert_eq!(tool_text(&resp), "");
+}
+
+#[test]
 fn rules_tool_returns_metadata_json() {
     let dir = TempDir::new().expect("temp dir");
     let mut s = Session::new(dir.path());

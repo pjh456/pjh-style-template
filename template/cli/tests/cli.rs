@@ -316,6 +316,26 @@ fn check_github_output_is_workflow_lines_only() {
 }
 
 #[test]
+fn check_github_clean_input_prints_nothing() {
+    let dir = repo(&[("clean.md", "clean\n")]);
+    let output = cli()
+        .current_dir(dir.path())
+        .args(["check", "--format", "github"])
+        .output()
+        .expect("run cli");
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        output.stdout.is_empty(),
+        "stdout: {:?}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+}
+
+#[test]
 fn check_json_flag_matches_format_json_and_conflicts() {
     let dir = sentinel_dir();
     let short = cli()
