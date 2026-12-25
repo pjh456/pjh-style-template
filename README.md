@@ -50,7 +50,9 @@ GitHub Actions workflows that every generated skill calls.
 │   ├── skill-ci.yml
 │   ├── skill-release.yml
 │   └── template-ci.yml
-├── docs/design.md
+├── docs/
+│   ├── design.md
+│   └── merging.md
 ├── template/
 │   ├── SKILL.md
 │   ├── README.md
