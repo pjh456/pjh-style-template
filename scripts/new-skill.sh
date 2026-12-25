@@ -73,6 +73,10 @@ if leftovers:
     raise SystemExit(1)
 PY
 
+if command -v cargo >/dev/null 2>&1 && command -v rustfmt >/dev/null 2>&1; then
+  cargo fmt --manifest-path "$dest/cli/Cargo.toml" --all >/dev/null
+fi
+
 if command -v git >/dev/null 2>&1; then
   git -C "$dest" init -q -b main
 fi
