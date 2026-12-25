@@ -38,6 +38,7 @@ fn assert_config_error(output: &Output, case: &str) {
     assert!(output.stdout.is_empty(), "{case}: stdout must stay empty");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.starts_with("error: "), "{case}: stderr: {stderr}");
+    assert_eq!(stderr.lines().count(), 1, "{case}: stderr: {stderr}");
 }
 
 #[test]
@@ -189,7 +190,7 @@ fn bad_configs_exit_2_with_one_error_line() {
 }
 
 #[test]
-fn stdin_check_obedes_config_disable() {
+fn stdin_check_obeys_config_disable() {
     // Discovered config from the working directory.
     let dir = repo(&[(
         ".pjh-style.toml",

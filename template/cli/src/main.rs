@@ -127,8 +127,11 @@ fn main() -> ExitCode {
 }
 
 /// Print one diagnostic line and exit with the argument-error code.
+/// Embedded newlines (e.g. TOML parse errors) collapse to spaces so the
+/// diagnostic stays a single line.
 fn fail(error: &anyhow::Error) -> ExitCode {
-    eprintln!("error: {error:#}");
+    let text = format!("{error:#}").replace(['\r', '\n'], " ");
+    eprintln!("error: {text}");
     ExitCode::from(2)
 }
 
