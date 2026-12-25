@@ -8,7 +8,7 @@ use anyhow::Context as _;
 use clap::{Parser, Subcommand, ValueEnum};
 use semver::Version;
 use __CRATE_NAME__::{
-    check_with_options, format::ReportFormat, rules, rules_json, rules_markdown, CheckOptions,
+    check_with_options, format::ReportFormat, mcp, rules, rules_json, rules_markdown, CheckOptions,
     Config, Context, LoadOptions,
 };
 
@@ -86,6 +86,8 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Run the stdio MCP server (JSON-RPC 2.0 over stdin/stdout).
+    Mcp,
 }
 
 fn main() -> ExitCode {
@@ -124,6 +126,10 @@ fn main() -> ExitCode {
         }
         Command::Rules { markdown, json } => run_rules(markdown, json),
         Command::Require { min, json } => run_require(&min, json),
+        Command::Mcp => match mcp::run() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => fail(&error),
+        },
     }
 }
 

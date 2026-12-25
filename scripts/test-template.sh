@@ -158,6 +158,37 @@ if [[ $(count_findings --only document --skip document) -ne 0 ]]; then
   exit 1
 fi
 
+# MCP stdio server: the notification stays silent, tools/list names both
+# tools, and check/rules answer as JSON-RPC lines with the CLI's report.
+mkdir -p "$tmp/mcp"
+printf 'top\ndocument.example.violation marker\n' > "$tmp/mcp/doc.md"
+{
+  printf '%s\n' '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+  printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+  printf '%s\n' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"rules"}}'
+  printf '%s\n' '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"check","arguments":{"path":"'"$tmp"'/mcp/doc.md"}}}'
+} | "$bin" mcp > "$tmp/mcp.out"
+if [[ $(wc -l < "$tmp/mcp.out") -ne 3 ]]; then
+  echo "test-template: mcp server did not answer exactly 3 requests" >&2
+  exit 1
+fi
+if ! python3 - "$tmp/mcp.out" <<'PY'
+import json, sys
+lines = [json.loads(line) for line in open(sys.argv[1])]
+tools = sorted(tool["name"] for tool in lines[0]["result"]["tools"])
+assert tools == ["check", "rules"], tools
+rules = json.loads(lines[1]["result"]["content"][0]["text"])
+assert any(rule["code"] == "document.example.rule" for rule in rules), rules
+result = lines[2]["result"]
+assert result["isError"] is False, result
+report = json.loads(result["content"][0]["text"])
+assert report["summary"]["warnings"] == 1, report
+PY
+then
+  echo "test-template: mcp responses are wrong" >&2
+  exit 1
+fi
+
 # Configuration: discovery disables rules (stdin too), --config replaces
 # discovery, and broken configs are exit-2 errors with no report.
 printf 'version = 1\n\n[rules]\ndisable = ["document"]\n' > .pjh-style.toml

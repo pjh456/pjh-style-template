@@ -8,6 +8,7 @@ use serde::Serialize;
 pub mod config;
 pub mod context;
 pub mod format;
+pub mod mcp;
 pub mod report;
 pub mod rules;
 

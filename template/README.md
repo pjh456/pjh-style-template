@@ -70,6 +70,24 @@ __CLI_BIN__ check --strict
 __CLI_BIN__ rules --markdown
 ```
 
+## MCP
+
+`__CLI_BIN__ mcp` runs a stdio JSON-RPC 2.0 server that calls the CLI
+library directly — no subprocess, one response line per request. Two
+tools:
+
+- `check`: optional args `path`, `text`, `name`, `only`, `skip`,
+  `strict`, `format`. Checks the file or directory at `path` (default
+  `.`, relative to the server working directory) or the in-memory
+  `text` labelled by `name` (default `<stdin>`); the two are mutually
+  exclusive. `format` defaults to `json`. The result is `isError: true`
+  when the check fails (any error, or warnings under `strict`) or on
+  tool/config/IO errors.
+- `rules`: no arguments; returns the rule metadata as a JSON array.
+
+Notifications get no response; tool failures travel the `isError`
+channel instead of ending the server.
+
 ## Docs sync
 
 `references/rules.md` is generated from `__CLI_BIN__ rules --markdown`. Run
