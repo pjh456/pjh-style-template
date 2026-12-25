@@ -8,30 +8,39 @@ GitHub Actions workflows that every generated skill calls.
 
 ## What it gives you
 
-- `template/` — a complete new-skill repository: `SKILL.md`, `README.md`,
-  `LICENSE`, `references/`, `templates/`, `.gitignore`, a Rust CLI crate,
-  and thin caller workflows.
-- `template/cli/` — rule registry design: one rule per module under
-  `src/rules/`, a shared `Context`, `Finding` builders, and
-  `cli rules --markdown` to export the rule table for
-  `references/rules.md`.
-- `scripts/new-skill.sh` — copies the template, replaces placeholders,
-  and initializes git. Example:
-  ```sh
-  scripts/new-skill.sh document ../pjh-document-style
-  ```
-  Created names for that example are skill `pjh-document-style`, CLI
-  `pjh-document-cli`, crate `pjh_document_cli`.
-- `scripts/test-template.sh` — generates a temporary skill, checks for
-  leftover placeholders, and runs formatting, clippy, tests, and CLI
-  smoke checks.
-- `.github/workflows/skill-ci.yml` — reusable workflow for formatting,
-  clippy, and tests on Ubuntu, macOS, and Windows.
-- `.github/workflows/skill-release.yml` — reusable workflow for tagged
-  releases: builds six targets, checks the tag against `Cargo.toml`,
-  and uploads archives with SHA256 checksums.
-- `.github/workflows/template-ci.yml` — runs the generator self-test on
-  every push and pull request.
+- `template/` — a complete new-skill repository: `SKILL.md`,
+  `README.md`, `LICENSE`, `.gitignore`, the `references/` rule catalog,
+  the `templates/` fill-in templates, `install.sh`, docs/version sync
+  scripts, and thin caller workflows.
+- `template/cli/` — a self-contained Rust CLI with a rule registry: one
+  rule per module under `src/rules/`, shared `Context` and `Finding`
+  types independent of CLI parsing, and `rules --markdown` to export
+  the rule table for `references/rules.md`.
+  - Inputs: directories, files, and stdin (`--stdin --name`), combined
+    into one deterministic context.
+  - Reports: schema-versioned JSON (`schema_version: "1"`) with
+    `--format human|json|github`; `--json` is a shorthand for
+    `--format json`.
+  - Filtering: repeatable `--only`/`--skip` rule-code prefixes, plus
+    `.pjh-style.toml` config with `ignore` globs and `rules.disable`.
+  - Tests: `cli/tests/` covers the CLI surface, config handling, and
+    the MCP server; `cli/Cargo.lock` and `--locked` pin the dependency
+    tree.
+- `scripts/new-skill.sh` — copies the template (excluding build
+  artifacts), replaces placeholders, and initializes git. Example:
+  `scripts/new-skill.sh document ../pjh-document-style` creates skill
+  `pjh-document-style`, CLI `pjh-document-cli`, crate
+  `pjh_document_cli`.
+- `scripts/test-template.sh` — generator self-test: aliases, generated
+  layout, leftover placeholders, CLI tests, CLI smokes, docs drift,
+  and the version bump.
+- `.github/workflows/skill-ci.yml` — reusable workflow: formatting,
+  clippy, tests on Ubuntu/macOS/Windows, and a docs/version drift job.
+- `.github/workflows/skill-release.yml` — reusable workflow: verifies
+  the tag against `cli/Cargo.toml` before building six targets with
+  `--locked`, and uploads archives with SHA256 checksums.
+- `.github/workflows/template-ci.yml` — syntax-checks the helper
+  scripts and runs the self-test on every push and pull request.
 
 ## Structure
 
@@ -41,14 +50,30 @@ GitHub Actions workflows that every generated skill calls.
 │   ├── skill-ci.yml
 │   ├── skill-release.yml
 │   └── template-ci.yml
+├── docs/design.md
 ├── template/
 │   ├── SKILL.md
 │   ├── README.md
 │   ├── LICENSE
+│   ├── .gitignore
+│   ├── install.sh
 │   ├── references/
 │   ├── templates/
+│   ├── scripts/
+│   │   ├── check-docs.py
+│   │   └── bump-version.sh
 │   ├── cli/
-│   └── .github/workflows/{ci.yml,release.yml}
+│   │   ├── Cargo.toml
+│   │   ├── Cargo.lock
+│   │   ├── src/
+│   │   │   ├── lib.rs / main.rs / context.rs / config.rs
+│   │   │   ├── report.rs / format.rs / mcp.rs
+│   │   │   └── rules/
+│   │   └── tests/
+│   │       └── cli.rs / config.rs / mcp.rs
+│   └── .github/workflows/
+│       ├── ci.yml
+│       └── release.yml
 └── scripts/
     ├── new-skill.sh
     └── test-template.sh
@@ -60,15 +85,28 @@ GitHub Actions workflows that every generated skill calls.
 scripts/new-skill.sh <topic> [destination]
 ```
 
-The script strips an optional `pjh-` prefix and `-style` suffix from
-`<topic>`, rejects names outside `[a-z0-9]+(-[a-z0-9]+)*`, and refuses
-to write into a non-empty destination. After generation, fill the real
-rules in `SKILL.md`, `references/`, and `templates/`, then commit.
+`<topic>` may carry the `pjh-` prefix and/or the `-style` suffix
+(`document`, `document-style`, `pjh-document`, and
+`pjh-document-style` all produce `pjh-document-style`); the bare name
+must match `[a-z0-9]+(-[a-z0-9]+)*`. An existing empty destination is
+accepted; a non-empty one is rejected. After generation:
 
-To add a CLI rule, create one module under `cli/src/rules/`, implement
-`Rule` with `meta()` and `check()`, and add it to the registry in
-`cli/src/rules/mod.rs`. `check()` runs every registered rule and
-`rules --markdown` prints the metadata table for `references/rules.md`.
+1. Fill the real rules in `SKILL.md`, `references/`, and `templates/`.
+2. To add a CLI rule, create one module under `cli/src/rules/`,
+   implement `Rule` with `meta()` and `check()`, and register it in
+   `cli/src/rules/mod.rs`. Then run
+   `python3 scripts/check-docs.py --write` to regenerate
+   `references/rules.md` from the CLI.
+3. Run `cargo test --manifest-path cli/Cargo.toml --locked` and commit.
+
+The CLI doubles as a stdio MCP server: `pjh-<topic>-cli mcp` exposes
+`check` and `rules` tools over JSON-RPC 2.0, calling the library
+directly.
+
+Cut a release with `scripts/bump-version.sh X.Y.Z`, which updates
+`cli/Cargo.toml`, the root package in `cli/Cargo.lock`, and every
+version reference, then runs the docs drift check; commit the diff and
+push the matching `vX.Y.Z` tag to publish.
 
 Do not create new skills through GitHub's "Use this template" button:
 the generated repository would copy the shared workflows into itself.
@@ -88,6 +126,11 @@ jobs:
       cli_dir: cli
 ```
 
+`skill-ci.yml` runs formatting, clippy, and tests on Ubuntu, macOS, and
+Windows, plus a docs job that runs
+`python3 scripts/check-docs.py --check` so `references/rules.md` and
+the version references stay in sync with the CLI.
+
 ```yaml
 # .github/workflows/release.yml
 permissions:
@@ -100,8 +143,10 @@ jobs:
       binary: pjh-<topic>-cli
 ```
 
-Release runs on `v*` tags; the tag must equal the CLI crate version in
-`cli/Cargo.toml`.
+`skill-release.yml` runs on `v*` tags. A verify job checks that the tag
+equals the `cli/Cargo.toml` version before any build starts; the six
+target jobs then build with `--locked`, stage each archive plus its
+SHA256 checksum outside the source tree, and upload only those assets.
 
 ### Private repository access
 
@@ -125,8 +170,9 @@ changes and create `v2` when inputs or behavior change incompatibly.
 scripts/test-template.sh
 ```
 
-Run this after changing `template/` or `scripts/new-skill.sh`. It needs
-Bash, Python 3, and the Rust toolchain with `rustfmt` and `clippy`.
+Run this after changing `template/` or `scripts/`. It needs Bash,
+Python 3.11+ (for `tomllib`), git, and the Rust toolchain with
+`rustfmt` and `clippy`.
 
 ## License
 
