@@ -40,7 +40,7 @@ checksum, and installs into `~/.local/bin`. Pin a version or pick a
 directory with `--version` and `--bin-dir`:
 
 ```sh
-sh install.sh --version v0.1.0 --bin-dir ~/.local/bin
+curl -fsSL https://raw.githubusercontent.com/pjh456/__SKILL_NAME__/main/install.sh | sh -s -- --version v0.1.0 --bin-dir ~/.local/bin
 ```
 
 On Windows there is no installer path; download the `.zip` for your
