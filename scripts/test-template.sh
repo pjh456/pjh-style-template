@@ -8,6 +8,41 @@ trap 'rm -rf "$tmp"' EXIT
 
 bash -n "$root/scripts/new-skill.sh"
 bash -n "$root/scripts/test-template.sh"
+bash -n "$root/template/scripts/bump-version.sh"
+sh -n "$root/template/install.sh"
+python3 -c 'import ast, pathlib, sys; ast.parse(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))' "$root/template/scripts/check-docs.py"
+
+# Portable single-occurrence file mutation (BSD sed -i is not portable).
+replace_once() {
+  python3 - "$@" <<'PY'
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+old, new = sys.argv[2], sys.argv[3]
+text = path.read_text(encoding="utf-8")
+if text.count(old) != 1:
+    raise SystemExit(f"replace_once: {path}: {text.count(old)} matches for {old!r}")
+path.write_text(text.replace(old, new), encoding="utf-8")
+PY
+}
+
+# Assert the generated names in SKILL.md and cli/Cargo.toml.
+assert_names() {
+  local dir=$1 skill=$2 cli=$3 crate=$4
+  if ! grep -q "^name: $skill\$" "$dir/SKILL.md"; then
+    echo "test-template: $dir SKILL.md name is not $skill" >&2
+    exit 1
+  fi
+  if ! grep -q "^name = \"$cli\"\$" "$dir/cli/Cargo.toml"; then
+    echo "test-template: $dir cli package name is not $cli" >&2
+    exit 1
+  fi
+  if ! grep -q "^name = \"$crate\"\$" "$dir/cli/Cargo.toml"; then
+    echo "test-template: $dir crate name is not $crate" >&2
+    exit 1
+  fi
+}
 
 if "$root/scripts/new-skill.sh" 'bad topic' "$tmp/bad" >/dev/null 2>&1; then
   echo "test-template: invalid topic was accepted" >&2
@@ -21,9 +56,40 @@ if "$root/scripts/new-skill.sh" document "$tmp/existing" >/dev/null 2>&1; then
   exit 1
 fi
 
+# Generator aliases: <topic>-style and pjh-<topic> resolve the same, and
+# an existing empty destination is accepted.
+mkdir -p "$tmp/empty-dest"
+"$root/scripts/new-skill.sh" document-style "$tmp/empty-dest" >/dev/null
+assert_names "$tmp/empty-dest" pjh-document-style pjh-document-cli pjh_document_cli
+"$root/scripts/new-skill.sh" pjh-pr "$tmp/pjh-pr" >/dev/null
+assert_names "$tmp/pjh-pr" pjh-pr-style pjh-pr-cli pjh_pr_cli
+
 "$root/scripts/new-skill.sh" document "$tmp/pjh-document-style" >/dev/null
+assert_names "$tmp/pjh-document-style" pjh-document-style pjh-document-cli pjh_document_cli
 
 cd "$tmp/pjh-document-style"
+
+# Generated layout completeness.
+for file in SKILL.md README.md LICENSE .gitignore \
+  references/rules.md references/README.md templates/example.md templates/README.md \
+  scripts/check-docs.py scripts/bump-version.sh install.sh \
+  cli/Cargo.toml cli/Cargo.lock \
+  cli/src/lib.rs cli/src/main.rs cli/src/context.rs cli/src/config.rs \
+  cli/src/report.rs cli/src/format.rs cli/src/mcp.rs \
+  cli/src/rules/mod.rs cli/src/rules/example.rs \
+  cli/tests/cli.rs cli/tests/config.rs cli/tests/mcp.rs \
+  .github/workflows/ci.yml .github/workflows/release.yml; do
+  if [[ ! -f $file ]]; then
+    echo "test-template: generated layout is missing $file" >&2
+    exit 1
+  fi
+done
+
+# The generator initializes the new repository on branch main.
+if [[ $(git symbolic-ref --short HEAD) != main ]]; then
+  echo "test-template: generated repo is not on branch main" >&2
+  exit 1
+fi
 
 if grep -R --exclude-dir=.git -nE '__[A-Z_]+__' .; then
   echo "test-template: placeholder left in generated repository" >&2
@@ -57,16 +123,6 @@ if [[ $missing_value_code -ne 2 ]]; then
 fi
 grep -q 'pjh456/pjh-document-style' install.sh
 grep -q 'pjh-document-cli' install.sh
-
-if [[ ! -f cli/src/lib.rs ]] || [[ ! -f cli/src/main.rs ]]; then
-  echo "test-template: generated CLI sources are missing" >&2
-  exit 1
-fi
-
-if [[ ! -f cli/Cargo.lock ]]; then
-  echo "test-template: generated Cargo.lock is missing" >&2
-  exit 1
-fi
 
 cargo fmt --manifest-path cli/Cargo.toml --all -- --check
 cargo clippy --manifest-path cli/Cargo.toml --all-targets --locked -- -D warnings
@@ -284,7 +340,7 @@ fi
 python3 scripts/check-docs.py --write --binary "$bin" >/dev/null
 python3 scripts/check-docs.py --check --binary "$bin" >/dev/null
 
-sed -i 's/require --min 0\.1\.0/require --min v9.9.9/' SKILL.md
+replace_once SKILL.md 'require --min 0.1.0' 'require --min v9.9.9'
 set +e
 ver_out=$(python3 scripts/check-docs.py --check --binary "$bin" 2>&1)
 ver_code=$?
@@ -293,9 +349,9 @@ if [[ $ver_code -ne 1 ]] || [[ "$ver_out" != *SKILL.md* ]]; then
   echo "test-template: stale v-prefixed SKILL.md version check failed to report (code $ver_code)" >&2
   exit 1
 fi
-sed -i 's/require --min v9\.9\.9/require --min v0.1.0/' SKILL.md
+replace_once SKILL.md 'require --min v9.9.9' 'require --min v0.1.0'
 python3 scripts/check-docs.py --check --binary "$bin" >/dev/null
-sed -i 's/require --min v0\.1\.0/require --min 0.1.0/' SKILL.md
+replace_once SKILL.md 'require --min v0.1.0' 'require --min 0.1.0'
 python3 scripts/check-docs.py --check --binary "$bin" >/dev/null
 
 # Version bump: bad args are argument errors; a good bump rewrites
