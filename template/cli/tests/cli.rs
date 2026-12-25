@@ -295,6 +295,51 @@ fn check_human_output_shows_fix_and_summary() {
 }
 
 #[test]
+fn check_github_output_is_workflow_lines_only() {
+    let dir = repo(&[(
+        "a.md",
+        "__TOPIC__.example.violation one\nmid\n__TOPIC__.example.violation two\n",
+    )]);
+    let output = cli()
+        .current_dir(dir.path())
+        .args(["check", "--format", "github"])
+        .output()
+        .expect("run cli");
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        stdout,
+        "::warning file=a.md,line=1::example rule sentinel found [__TOPIC__.example.rule]\n\
+         ::warning file=a.md,line=3::example rule sentinel found [__TOPIC__.example.rule]\n"
+    );
+    assert!(!stdout.contains("checked"), "stdout: {stdout}");
+}
+
+#[test]
+fn check_json_flag_matches_format_json_and_conflicts() {
+    let dir = sentinel_dir();
+    let short = cli()
+        .current_dir(dir.path())
+        .args(["check", "--json"])
+        .output()
+        .expect("run cli");
+    let long = cli()
+        .current_dir(dir.path())
+        .args(["check", "--format", "json"])
+        .output()
+        .expect("run cli");
+    assert!(short.status.success());
+    assert_eq!(short.stdout, long.stdout);
+
+    let output = cli()
+        .current_dir(dir.path())
+        .args(["check", "--json", "--format", "human"])
+        .output()
+        .expect("run cli");
+    assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
 fn check_only_and_skip_filter_rules() {
     let dir = sentinel_dir();
     let count = |extra: &[&str]| -> usize {

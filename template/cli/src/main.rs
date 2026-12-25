@@ -5,11 +5,19 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::Context as _;
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use semver::Version;
 use __CRATE_NAME__::{
     check_with_options, rules, rules_markdown, CheckOptions, Context, LoadOptions,
 };
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+enum Format {
+    #[default]
+    Human,
+    Json,
+    Github,
+}
 
 #[derive(Parser)]
 #[command(name = "__CLI_BIN__", version, about = "Checks for __SKILL_NAME__")]
@@ -37,8 +45,11 @@ enum Command {
         /// Skip rules whose code starts with this prefix; repeatable.
         #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
         skip: Vec<String>,
-        /// Print findings as JSON.
-        #[arg(long)]
+        /// Output format: human, json, or github.
+        #[arg(long, value_enum, default_value_t)]
+        format: Format,
+        /// Shorthand for --format json.
+        #[arg(long, conflicts_with = "format")]
         json: bool,
         /// Treat warnings as errors.
         #[arg(long)]
@@ -73,11 +84,12 @@ fn main() -> ExitCode {
             name,
             only,
             skip,
+            format,
             json,
             strict,
         } => {
             let options = CheckOptions { only, skip };
-            match run_check(&paths, stdin, &name, options, json, strict) {
+            match run_check(&paths, stdin, &name, options, format, json, strict) {
                 Ok(code) => code,
                 Err(error) => fail(&error),
             }
@@ -116,6 +128,7 @@ fn run_check(
     stdin: bool,
     name: &str,
     options: CheckOptions,
+    format: Format,
     json: bool,
     strict: bool,
 ) -> anyhow::Result<ExitCode> {
@@ -134,9 +147,21 @@ fn run_check(
         Context::from_paths(&paths, &LoadOptions::default())?
     };
     let report = check_with_options(&ctx, &options)?;
+    let json = json || format == Format::Json;
     if json {
         let text = serde_json::to_string_pretty(&report).context("cannot serialize report")?;
         emit(&text);
+    } else if format == Format::Github {
+        for finding in &report.findings {
+            emit(&format!(
+                "::{level} file={path},line={line}::{message} [{code}]",
+                level = finding.severity.as_str(),
+                path = finding.path,
+                line = finding.line,
+                message = finding.message,
+                code = finding.code,
+            ));
+        }
     } else if report.findings.is_empty() {
         emit(&format!("checked {} files: ok", report.files_checked));
     } else {

@@ -71,7 +71,7 @@ printf '# probe\n' > probe.md
 "$bin" check --strict probe.md >/dev/null
 printf 'hello\n' | "$bin" check --stdin --strict --name probe.md >/dev/null
 
-# Report contract: sentinel findings, filtering, and exit codes.
+# Report contract: sentinel findings, formats, filtering, exit codes.
 printf 'top\ndocument.example.violation marker\n' > sentinel.md
 "$bin" check --json sentinel.md > "$tmp/sentinel.json"
 if ! python3 -c 'import json, sys; data = json.load(open(sys.argv[1])); assert data["schema_version"] == "1"; assert data["summary"] == {"errors": 0, "warnings": 1}; f = data["findings"][0]; assert f["code"] == "document.example.rule"; assert f["severity"] == "warning"; assert f["path"] == "sentinel.md"; assert f["line"] == 2; assert f["message"] == "example rule sentinel found"; assert f["fix"] == "remove the document.example.violation marker"' "$tmp/sentinel.json"; then
@@ -82,9 +82,15 @@ fi
 set +e
 "$bin" check --strict sentinel.md >/dev/null
 strict_code=$?
+"$bin" check --json --format human sentinel.md >/dev/null 2>&1
+conflict_code=$?
 set -e
 if [[ $strict_code -ne 1 ]]; then
   echo "test-template: strict sentinel exit code $strict_code, want 1" >&2
+  exit 1
+fi
+if [[ $conflict_code -ne 2 ]]; then
+  echo "test-template: --json --format human exit code $conflict_code, want 2" >&2
   exit 1
 fi
 
@@ -95,6 +101,12 @@ if [[ "$human" != *"  fix: remove the document.example.violation marker"* ]]; th
 fi
 if [[ "$human" != *"0 error(s), 1 warning(s)"* ]]; then
   echo "test-template: human summary is wrong: $human" >&2
+  exit 1
+fi
+
+github=$("$bin" check --format github sentinel.md)
+if [[ "$github" != *"::warning file=sentinel.md,line=2::example rule sentinel found [document.example.rule]"* ]]; then
+  echo "test-template: github output is wrong: $github" >&2
   exit 1
 fi
 
