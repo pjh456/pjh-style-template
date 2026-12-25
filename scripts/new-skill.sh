@@ -97,6 +97,7 @@ created $dest
   cli:   $cli
 next:
   fill the real rules in SKILL.md, references/, and templates/
+  cd $dest
   python3 scripts/check-docs.py --write
   cargo test --manifest-path cli/Cargo.toml --locked
   git add . && git commit
