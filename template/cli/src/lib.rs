@@ -6,15 +6,34 @@
 use serde::Serialize;
 
 pub mod context;
+pub mod report;
 pub mod rules;
 
 pub use context::{Context, LoadOptions, SourceFile};
+pub use report::{check, CheckReport, Summary};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Severity {
     Error,
     Warning,
+}
+
+impl Severity {
+    /// Lowercase name used in human, GitHub, and JSON output.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Severity::Error => "error",
+            Severity::Warning => "warning",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RuleMeta {
+    pub code: &'static str,
+    pub title: &'static str,
+    pub severity: Severity,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -29,39 +48,17 @@ pub struct Finding {
 }
 
 impl Finding {
-    pub fn new(
-        code: impl Into<String>,
-        severity: Severity,
-        path: impl Into<String>,
-        line: usize,
-        message: impl Into<String>,
-    ) -> Self {
+    /// Build a raw finding. The runner stamps `code` and `severity` from the
+    /// rule metadata, so rules never set them here.
+    pub fn new(path: impl Into<String>, line: usize, message: impl Into<String>) -> Self {
         Finding {
-            code: code.into(),
-            severity,
+            code: String::new(),
+            severity: Severity::Warning,
             path: path.into(),
             line,
             message: message.into(),
             fix: None,
         }
-    }
-
-    pub fn error(
-        code: impl Into<String>,
-        path: impl Into<String>,
-        line: usize,
-        message: impl Into<String>,
-    ) -> Self {
-        Self::new(code, Severity::Error, path, line, message)
-    }
-
-    pub fn warning(
-        code: impl Into<String>,
-        path: impl Into<String>,
-        line: usize,
-        message: impl Into<String>,
-    ) -> Self {
-        Self::new(code, Severity::Warning, path, line, message)
     }
 
     pub fn with_fix(mut self, fix: impl Into<String>) -> Self {
@@ -70,50 +67,13 @@ impl Finding {
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize)]
-pub struct RuleMeta {
-    pub code: &'static str,
-    pub title: &'static str,
-    pub severity: Severity,
-}
-
 pub trait Rule: Sync {
     fn meta(&self) -> RuleMeta;
-    fn check(&self, ctx: &Context) -> Vec<Finding>;
-}
-
-#[derive(Debug, Default, Serialize)]
-pub struct CheckReport {
-    pub files_checked: usize,
-    pub findings: Vec<Finding>,
-}
-
-impl CheckReport {
-    pub fn has_errors(&self) -> bool {
-        self.findings
-            .iter()
-            .any(|finding| finding.severity == Severity::Error)
-    }
-
-    pub fn has_findings(&self) -> bool {
-        !self.findings.is_empty()
-    }
+    fn check(&self, ctx: &Context) -> anyhow::Result<Vec<Finding>>;
 }
 
 pub fn rules() -> &'static [&'static dyn Rule] {
     rules::all()
-}
-
-/// Run all registered rules against `ctx` and collect findings.
-pub fn check(ctx: &Context) -> CheckReport {
-    let mut report = CheckReport {
-        files_checked: ctx.files().len(),
-        findings: Vec::new(),
-    };
-    for rule in rules() {
-        report.findings.extend(rule.check(ctx));
-    }
-    report
 }
 
 /// Render the registered rules as a Markdown table for `references/rules.md`.
@@ -121,13 +81,11 @@ pub fn rules_markdown() -> String {
     let mut out = String::from("| Code | Rule | Severity |\n| --- | --- | --- |\n");
     for rule in rules() {
         let meta = rule.meta();
-        let severity = match meta.severity {
-            Severity::Error => "error",
-            Severity::Warning => "warning",
-        };
         out.push_str(&format!(
             "| `{}` | {} | {} |\n",
-            meta.code, meta.title, severity
+            meta.code,
+            meta.title,
+            meta.severity.as_str()
         ));
     }
     out
@@ -137,13 +95,6 @@ pub fn rules_markdown() -> String {
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
-
-    #[test]
-    fn empty_report_passes() {
-        let report = CheckReport::default();
-        assert!(!report.has_errors());
-        assert!(!report.has_findings());
-    }
 
     #[test]
     fn registry_has_unique_codes() {
@@ -169,15 +120,39 @@ mod tests {
     }
 
     #[test]
-    fn findings_set_severity_and_fix() {
-        let finding = Finding::error("example.rule", "README.md", 3, "bad value")
-            .with_fix("replace the value");
-        assert_eq!(finding.severity, Severity::Error);
+    fn finding_new_leaves_meta_to_the_runner() {
+        let finding = Finding::new("README.md", 3, "bad value").with_fix("replace the value");
+        assert_eq!(finding.path, "README.md");
+        assert_eq!(finding.line, 3);
+        assert_eq!(finding.message, "bad value");
         assert_eq!(finding.fix.as_deref(), Some("replace the value"));
-        let report = CheckReport {
-            files_checked: 1,
-            findings: vec![finding],
-        };
-        assert!(report.has_errors());
+        assert!(finding.code.is_empty(), "runner stamps the code");
+    }
+
+    #[test]
+    fn check_stamps_meta_sorts_and_summarizes() {
+        let ctx = Context::from_text(
+            "doc.md",
+            "clean\n__TOPIC__.example.violation one\nmore\n__TOPIC__.example.violation two\n",
+        );
+        let report = check(&ctx).expect("check runs");
+        assert_eq!(report.schema_version, "1");
+        assert_eq!(report.files_checked, 1);
+        assert_eq!(report.summary.errors, 0);
+        assert_eq!(report.summary.warnings, 2);
+        assert_eq!(report.findings.len(), 2);
+        assert_eq!(report.findings[0].line, 2);
+        assert_eq!(report.findings[1].line, 4);
+        for finding in &report.findings {
+            assert_eq!(finding.code, "__TOPIC__.example.rule");
+            assert_eq!(finding.severity, Severity::Warning);
+            assert_eq!(finding.message, "example rule sentinel found");
+            assert_eq!(
+                finding.fix.as_deref(),
+                Some("remove the __TOPIC__.example.violation marker")
+            );
+        }
+        assert!(report.has_findings());
+        assert!(!report.has_errors());
     }
 }

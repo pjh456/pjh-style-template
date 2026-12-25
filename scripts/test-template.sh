@@ -25,7 +25,7 @@ fi
 
 cd "$tmp/pjh-document-style"
 
-if grep -R --exclude-dir=.git -nE '__[A-Z_]+__' .; then
+if grep -R --exclude-dir=.git --exclude-dir=target -nE '__[A-Z_]+__' .; then
   echo "test-template: placeholder left in generated repository" >&2
   exit 1
 fi
@@ -47,8 +47,10 @@ cargo test --manifest-path cli/Cargo.toml --all-targets --locked
 cargo build --manifest-path cli/Cargo.toml --locked
 
 bin="$tmp/pjh-document-style/cli/target/debug/pjh-document-cli"
-check_json=$("$bin" check --strict --json)
-if ! python3 -c 'import json, sys; data = json.loads(sys.argv[1]); assert isinstance(data["files_checked"], int) and isinstance(data["findings"], list)' "$check_json" 2>/dev/null; then
+# Root check now finds sentinel text inside the generated cli/ sources, so
+# this smoke only asserts the report shape, not a clean exit under --strict.
+check_json=$("$bin" check --json)
+if ! python3 -c 'import json, sys; data = json.loads(sys.argv[1]); assert data["schema_version"] == "1"; assert isinstance(data["files_checked"], int); assert isinstance(data["summary"]["errors"], int) and isinstance(data["summary"]["warnings"], int); assert isinstance(data["findings"], list)' "$check_json" 2>/dev/null; then
   echo "test-template: check report is not valid JSON" >&2
   exit 1
 fi
@@ -68,6 +70,33 @@ fi
 printf '# probe\n' > probe.md
 "$bin" check --strict probe.md >/dev/null
 printf 'hello\n' | "$bin" check --stdin --strict --name probe.md >/dev/null
+
+# Report contract: sentinel findings and exit codes.
+printf 'top\ndocument.example.violation marker\n' > sentinel.md
+"$bin" check --json sentinel.md > "$tmp/sentinel.json"
+if ! python3 -c 'import json, sys; data = json.load(open(sys.argv[1])); assert data["schema_version"] == "1"; assert data["summary"] == {"errors": 0, "warnings": 1}; f = data["findings"][0]; assert f["code"] == "document.example.rule"; assert f["severity"] == "warning"; assert f["path"] == "sentinel.md"; assert f["line"] == 2; assert f["message"] == "example rule sentinel found"; assert f["fix"] == "remove the document.example.violation marker"' "$tmp/sentinel.json"; then
+  echo "test-template: sentinel JSON report is wrong" >&2
+  exit 1
+fi
+
+set +e
+"$bin" check --strict sentinel.md >/dev/null
+strict_code=$?
+set -e
+if [[ $strict_code -ne 1 ]]; then
+  echo "test-template: strict sentinel exit code $strict_code, want 1" >&2
+  exit 1
+fi
+
+human=$("$bin" check sentinel.md)
+if [[ "$human" != *"  fix: remove the document.example.violation marker"* ]]; then
+  echo "test-template: human output is missing the fix line" >&2
+  exit 1
+fi
+if [[ "$human" != *"0 error(s), 1 warning(s)"* ]]; then
+  echo "test-template: human summary is wrong: $human" >&2
+  exit 1
+fi
 
 set +e
 out=$("$bin" check --json "$tmp/does-not-exist" 2>"$tmp/missing.err")

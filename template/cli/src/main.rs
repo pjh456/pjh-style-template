@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use anyhow::Context as _;
 use clap::{Parser, Subcommand};
 use semver::Version;
-use __CRATE_NAME__::{check, rules, rules_markdown, Context, LoadOptions, Severity};
+use __CRATE_NAME__::{check, rules, rules_markdown, Context, LoadOptions};
 
 #[derive(Parser)]
 #[command(name = "__CLI_BIN__", version, about = "Checks for __SKILL_NAME__")]
@@ -119,7 +119,7 @@ fn run_check(
         };
         Context::from_paths(&paths, &LoadOptions::default())?
     };
-    let report = check(&ctx);
+    let report = check(&ctx)?;
     if json {
         let text = serde_json::to_string_pretty(&report).context("cannot serialize report")?;
         emit(&text);
@@ -127,19 +127,21 @@ fn run_check(
         emit(&format!("checked {} files: ok", report.files_checked));
     } else {
         for finding in &report.findings {
-            let severity = match finding.severity {
-                Severity::Error => "error",
-                Severity::Warning => "warning",
-            };
             emit(&format!(
                 "{}:{}: {}: {} [{}]",
-                finding.path, finding.line, severity, finding.message, finding.code
+                finding.path,
+                finding.line,
+                finding.severity.as_str(),
+                finding.message,
+                finding.code
             ));
+            if let Some(fix) = &finding.fix {
+                emit(&format!("  fix: {fix}"));
+            }
         }
         emit(&format!(
-            "checked {} files: {} finding(s)",
-            report.files_checked,
-            report.findings.len()
+            "checked {} files: {} error(s), {} warning(s)",
+            report.files_checked, report.summary.errors, report.summary.warnings
         ));
     }
     let failed = report.has_errors() || (strict && report.has_findings());
@@ -168,11 +170,12 @@ fn run_rules(markdown: bool, json: bool) -> ExitCode {
     }
     for rule in rules() {
         let meta = rule.meta();
-        let severity = match meta.severity {
-            Severity::Error => "error",
-            Severity::Warning => "warning",
-        };
-        emit(&format!("{}: {} ({})", meta.code, meta.title, severity));
+        emit(&format!(
+            "{}: {} ({})",
+            meta.code,
+            meta.title,
+            meta.severity.as_str()
+        ));
     }
     ExitCode::SUCCESS
 }

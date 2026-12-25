@@ -13,7 +13,19 @@ impl Rule for ExampleRule {
         }
     }
 
-    fn check(&self, _ctx: &Context) -> Vec<Finding> {
-        Vec::new()
+    fn check(&self, ctx: &Context) -> anyhow::Result<Vec<Finding>> {
+        let mut findings = Vec::new();
+        for file in ctx.files() {
+            let path = file.path().to_string_lossy().replace('\\', "/");
+            for (index, line) in file.text().lines().enumerate() {
+                if line.contains("__TOPIC__.example.violation") {
+                    findings.push(
+                        Finding::new(path.clone(), index + 1, "example rule sentinel found")
+                            .with_fix("remove the __TOPIC__.example.violation marker"),
+                    );
+                }
+            }
+        }
+        Ok(findings)
     }
 }

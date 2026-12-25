@@ -39,7 +39,10 @@ fn check_directory_counts_files() {
         String::from_utf8_lossy(&output.stderr)
     );
     let report = json_report(&output);
+    assert_eq!(report["schema_version"], "1");
     assert_eq!(report["files_checked"], 2);
+    assert_eq!(report["summary"]["errors"], 0);
+    assert_eq!(report["summary"]["warnings"], 0);
     assert_eq!(
         report["findings"].as_array().expect("findings array").len(),
         0
@@ -58,7 +61,15 @@ fn check_empty_directory_is_ok() {
         "stderr: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(json_report(&output)["files_checked"], 0);
+    let report = json_report(&output);
+    assert_eq!(report["schema_version"], "1");
+    assert_eq!(report["files_checked"], 0);
+    assert_eq!(report["summary"]["errors"], 0);
+    assert_eq!(report["summary"]["warnings"], 0);
+    assert!(report["findings"]
+        .as_array()
+        .expect("findings array")
+        .is_empty());
 }
 
 #[test]
@@ -198,14 +209,125 @@ fn check_walk_skips_default_dirs_and_non_utf8_files() {
 
 #[test]
 fn check_strict_fails_on_findings() {
-    // The example rule has no findings yet, so strict mode only proves the
-    // exit code path stays wired: no findings means success.
-    let dir = repo(&[("a.md", "a\n")]);
+    let dir = repo(&[("clean.md", "clean\n")]);
     let output = cli()
         .args(["check", "--strict", dir.path().to_str().unwrap()])
         .output()
         .expect("run cli");
     assert!(output.status.success());
+
+    let dir = repo(&[("hit.md", "__TOPIC__.example.violation\n")]);
+    let output = cli()
+        .args(["check", "--strict", dir.path().to_str().unwrap()])
+        .output()
+        .expect("run cli");
+    assert_eq!(output.status.code(), Some(1));
+}
+
+fn sentinel_dir() -> TempDir {
+    repo(&[("a.md", "clean\n__TOPIC__.example.violation one\n")])
+}
+
+#[test]
+fn check_sentinel_json_report() {
+    let dir = sentinel_dir();
+    let output = cli()
+        .current_dir(dir.path())
+        .args(["check"])
+        .output()
+        .expect("run cli");
+    assert!(
+        output.status.success(),
+        "warnings alone exit 0; stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let output = cli()
+        .current_dir(dir.path())
+        .args(["check", "--strict", "--json"])
+        .output()
+        .expect("run cli");
+    assert_eq!(output.status.code(), Some(1));
+    let report = json_report(&output);
+    assert_eq!(report["schema_version"], "1");
+    assert_eq!(report["files_checked"], 1);
+    assert_eq!(report["summary"]["errors"], 0);
+    assert_eq!(report["summary"]["warnings"], 1);
+    let finding = &report["findings"][0];
+    assert_eq!(finding["severity"], "warning");
+    assert_eq!(finding["path"], "a.md");
+    assert_eq!(finding["line"], 2);
+    assert_eq!(finding["message"], "example rule sentinel found");
+    assert_eq!(
+        finding["fix"],
+        "remove the __TOPIC__.example.violation marker"
+    );
+    let code = finding["code"].as_str().expect("code");
+    assert!(code.ends_with(".example.rule"), "code: {code}");
+    assert!(
+        !code.contains("violation"),
+        "raw finding code leaked into report: {code}"
+    );
+}
+
+#[test]
+fn check_human_output_shows_fix_and_summary() {
+    let dir = sentinel_dir();
+    let output = cli()
+        .current_dir(dir.path())
+        .args(["check"])
+        .output()
+        .expect("run cli");
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("a.md:2: warning: example rule sentinel found [__TOPIC__.example.rule]"),
+        "stdout: {stdout}"
+    );
+    assert!(
+        stdout.contains("  fix: remove the __TOPIC__.example.violation marker"),
+        "stdout: {stdout}"
+    );
+    assert!(
+        stdout.contains("checked 1 files: 0 error(s), 1 warning(s)"),
+        "stdout: {stdout}"
+    );
+}
+
+#[test]
+fn check_findings_sorted_by_path_line_code_message() {
+    let dir = repo(&[
+        ("b.md", "__TOPIC__.example.violation first\nplain\n"),
+        (
+            "a.md",
+            "x\n__TOPIC__.example.violation second\ny\n__TOPIC__.example.violation third\n",
+        ),
+    ]);
+    let output = cli()
+        .current_dir(dir.path())
+        .args(["check", "--json"])
+        .output()
+        .expect("run cli");
+    assert!(output.status.success());
+    let report = json_report(&output);
+    let findings = report["findings"].as_array().expect("findings array");
+    let lines: Vec<(String, u64)> = findings
+        .iter()
+        .map(|finding| {
+            (
+                finding["path"].as_str().expect("path").to_string(),
+                finding["line"].as_u64().expect("line"),
+            )
+        })
+        .collect();
+    assert_eq!(
+        lines,
+        vec![
+            ("a.md".to_string(), 2),
+            ("a.md".to_string(), 4),
+            ("b.md".to_string(), 1),
+        ]
+    );
 }
 
 #[test]
