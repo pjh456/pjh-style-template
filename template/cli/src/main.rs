@@ -8,7 +8,8 @@ use anyhow::Context as _;
 use clap::{Parser, Subcommand, ValueEnum};
 use semver::Version;
 use __CRATE_NAME__::{
-    check_with_options, rules, rules_markdown, CheckOptions, Config, Context, LoadOptions,
+    check_with_options, format::ReportFormat, rules, rules_json, rules_markdown, CheckOptions,
+    Config, Context, LoadOptions,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
@@ -165,6 +166,16 @@ fn load_config(path: Option<&Path>) -> anyhow::Result<Config> {
     }
 }
 
+/// Map the clap flags onto the library report format; `--json` wins over
+/// `--format`.
+fn report_format(format: Format, json: bool) -> ReportFormat {
+    match (json, format) {
+        (true, _) | (false, Format::Json) => ReportFormat::Json,
+        (false, Format::Human) => ReportFormat::Human,
+        (false, Format::Github) => ReportFormat::Github,
+    }
+}
+
 fn run_check(
     paths: &[PathBuf],
     load: &LoadOptions,
@@ -189,42 +200,7 @@ fn run_check(
         }
     };
     let report = check_with_options(&ctx, &options)?;
-    let json = args.json || args.format == Format::Json;
-    if json {
-        let text = serde_json::to_string_pretty(&report).context("cannot serialize report")?;
-        emit(&text);
-    } else if args.format == Format::Github {
-        for finding in &report.findings {
-            emit(&format!(
-                "::{level} file={path},line={line}::{message} [{code}]",
-                level = finding.severity.as_str(),
-                path = finding.path,
-                line = finding.line,
-                message = finding.message,
-                code = finding.code,
-            ));
-        }
-    } else if report.findings.is_empty() {
-        emit(&format!("checked {} files: ok", report.files_checked));
-    } else {
-        for finding in &report.findings {
-            emit(&format!(
-                "{}:{}: {}: {} [{}]",
-                finding.path,
-                finding.line,
-                finding.severity.as_str(),
-                finding.message,
-                finding.code
-            ));
-            if let Some(fix) = &finding.fix {
-                emit(&format!("  fix: {fix}"));
-            }
-        }
-        emit(&format!(
-            "checked {} files: {} error(s), {} warning(s)",
-            report.files_checked, report.summary.errors, report.summary.warnings
-        ));
-    }
+    emit(&report_format(args.format, args.json).render(&report)?);
     let failed = report.has_errors() || (args.strict && report.has_findings());
     Ok(if failed {
         ExitCode::from(1)
@@ -239,15 +215,13 @@ fn run_rules(markdown: bool, json: bool) -> ExitCode {
         return ExitCode::SUCCESS;
     }
     if json {
-        let metas: Vec<_> = rules().iter().map(|rule| rule.meta()).collect();
-        match serde_json::to_string_pretty(&metas) {
-            Ok(text) => emit(&text),
-            Err(error) => {
-                eprintln!("error: cannot serialize rules: {error}");
-                return ExitCode::from(2);
+        return match rules_json() {
+            Ok(text) => {
+                emit(&text);
+                ExitCode::SUCCESS
             }
-        }
-        return ExitCode::SUCCESS;
+            Err(error) => fail(&error),
+        };
     }
     for rule in rules() {
         let meta = rule.meta();
