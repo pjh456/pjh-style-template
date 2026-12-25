@@ -209,6 +209,46 @@ fn check_strict_fails_on_findings() {
 }
 
 #[test]
+fn require_gates_version() {
+    let output = cli()
+        .args(["require", "--min", "0.1.0"])
+        .output()
+        .expect("run cli");
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let output = cli()
+        .args(["require", "--min", "v0.1.0", "--json"])
+        .output()
+        .expect("run cli");
+    assert!(output.status.success());
+    let report = json_report(&output);
+    assert_eq!(report["current"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(report["min"], "v0.1.0");
+    assert_eq!(report["ok"], true);
+
+    let output = cli()
+        .args(["require", "--min", "99.0.0"])
+        .output()
+        .expect("run cli");
+    assert_eq!(output.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("upgrade required"), "stdout: {stdout}");
+    assert!(stdout.contains("https://github.com/"), "stdout: {stdout}");
+
+    let output = cli()
+        .args(["require", "--min", "not-a-version"])
+        .output()
+        .expect("run cli");
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.starts_with("error: "), "stderr: {stderr}");
+}
+
+#[test]
 fn rules_lists_example_rule() {
     let output = cli().args(["rules"]).output().expect("run cli");
     assert!(output.status.success());

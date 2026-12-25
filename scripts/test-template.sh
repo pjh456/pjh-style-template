@@ -86,4 +86,25 @@ if ! grep -q '^error: ' "$tmp/missing.err"; then
   exit 1
 fi
 
+# Version gate: too-high min fails with an upgrade hint, bad min is an
+# argument error.
+set +e
+hint=$("$bin" require --min 99.0.0)
+code=$?
+"$bin" require --min not-a-version >/dev/null 2>&1
+bad_code=$?
+set -e
+if [[ $code -ne 1 ]]; then
+  echo "test-template: too-high require exit code $code, want 1" >&2
+  exit 1
+fi
+if [[ $hint != *https://github.com/pjh456/pjh-document-style* ]]; then
+  echo "test-template: require hint is missing the repository URL" >&2
+  exit 1
+fi
+if [[ $bad_code -ne 2 ]]; then
+  echo "test-template: invalid require version exit code $bad_code, want 2" >&2
+  exit 1
+fi
+
 echo "test-template: ok"

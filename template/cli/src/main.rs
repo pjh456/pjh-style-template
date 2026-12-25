@@ -179,27 +179,32 @@ fn run_rules(markdown: bool, json: bool) -> ExitCode {
 
 fn run_require(min: &str, json: bool) -> ExitCode {
     let current = env!("CARGO_PKG_VERSION");
-    let required = match Version::parse(min.trim_start_matches('v')) {
+    let trimmed = min.strip_prefix('v').unwrap_or(min);
+    let required = match Version::parse(trimmed) {
         Ok(version) => version,
         Err(error) => {
-            eprintln!("require: invalid version {min:?}: {error}");
+            eprintln!("error: invalid version {min:?}: {error}");
             return ExitCode::from(2);
         }
     };
     let actual = match Version::parse(current) {
         Ok(version) => version,
         Err(error) => {
-            eprintln!("require: invalid current version {current:?}: {error}");
+            eprintln!("error: invalid current version {current:?}: {error}");
             return ExitCode::from(2);
         }
     };
     let ok = actual >= required;
     if json {
-        println!("{{\"current\":\"{current}\",\"min\":\"{min}\",\"ok\":{ok}}}");
+        let payload = serde_json::json!({ "current": current, "min": min, "ok": ok });
+        emit(&payload.to_string());
     } else if ok {
-        println!("{current} >= {min}: ok");
+        emit(&format!("{current} >= {min}: ok"));
     } else {
-        println!("{current} < {min}: upgrade required");
+        emit(&format!(
+            "{current} < {min}: upgrade required, see {}",
+            env!("CARGO_PKG_REPOSITORY")
+        ));
     }
     if ok {
         ExitCode::SUCCESS
