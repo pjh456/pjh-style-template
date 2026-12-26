@@ -512,6 +512,26 @@ fn bad_utf8_lines_answer_parse_errors_and_the_server_survives() {
 }
 
 #[test]
+fn non_object_messages_answer_invalid_request() {
+    let dir = TempDir::new().expect("temp dir");
+    let mut s = Session::new(dir.path());
+    for line in ["5", "\"hello\"", "null", "[1]"] {
+        s.send_line(line);
+        let resp = s.read();
+        assert_eq!(resp["id"], Value::Null, "line {line}: {resp}");
+        assert_eq!(resp["error"]["code"], -32600, "line {line}: {resp}");
+    }
+    // Non-object batch items answer too, next to the real request.
+    s.send(json!([1, {"jsonrpc": "2.0", "id": 2, "method": "ping"}]));
+    let first = s.read();
+    assert_eq!(first["id"], Value::Null);
+    assert_eq!(first["error"]["code"], -32600);
+    let second = s.read();
+    assert_eq!(second["id"], 2);
+    assert_eq!(second["result"], json!({}));
+}
+
+#[test]
 fn closed_stdout_pipe_shuts_the_server_down_cleanly() {
     let dir = TempDir::new().expect("temp dir");
     let mut child = Command::new(assert_cmd::cargo::cargo_bin("__CLI_BIN__"))

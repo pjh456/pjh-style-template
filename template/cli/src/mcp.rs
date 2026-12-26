@@ -90,8 +90,12 @@ fn handle_line(line: &str) -> Option<String> {
 }
 
 /// One JSON-RPC message out, one response line, or `None` when the message
-/// carries no `id` (a notification).
+/// carries no `id` (a notification). A non-object message answers
+/// `-32600 invalid request` with a null id.
 fn handle_message(msg: Value) -> Option<String> {
+    if !msg.is_object() {
+        return Some(error_resp(Value::Null, -32600, "invalid request").to_string());
+    }
     let id = msg.get("id")?.clone();
     let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
     let params = msg.get("params").cloned().unwrap_or(json!({}));
