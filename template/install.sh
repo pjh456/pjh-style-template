@@ -82,12 +82,18 @@ done
 
 if [ -z "$version" ]; then
   latest_url="https://github.com/$REPO/releases/latest"
-  version=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$latest_url" |
-    sed 's|.*/tag/||')
-  if [ -z "$version" ]; then
-    echo "install.sh: error: no release tag found at $latest_url" >&2
+  if ! version=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$latest_url"); then
+    echo "install.sh: error: could not resolve latest release at $latest_url" >&2
     exit 1
   fi
+  version=${version##*/tag/}
+  case $version in
+    v[0-9]*) ;;
+    *)
+      echo "install.sh: error: invalid latest tag: $version" >&2
+      exit 2
+      ;;
+  esac
 fi
 
 os=$(uname -s)
