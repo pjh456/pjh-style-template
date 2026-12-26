@@ -307,7 +307,7 @@ then
 fi
 
 # MCP check-key guard: mcp.rs CHECK_KEYS, the generated README argument
-# list, and the design doc argument list must stay the same set.
+# list, and the design doc argument list must stay the same ordered list.
 python3 - "$root/docs/design.md" README.md cli/src/mcp.rs <<'PY'
 import pathlib
 import re
