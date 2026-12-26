@@ -208,6 +208,93 @@ fn check_walk_skips_default_dirs_and_non_utf8_files() {
 }
 
 #[test]
+fn check_walk_skips_symlinks_and_explicit_paths_follow_them() {
+    let dir = TempDir::new().expect("temp dir");
+    fs::create_dir(dir.path().join("d")).expect("create dir");
+    fs::write(
+        dir.path().join("d/f.md"),
+        "__TOPIC__.example.violation x\n",
+    )
+    .expect("write f");
+    fs::write(dir.path().join("plain.md"), "ok\n").expect("write plain");
+    std::os::unix::fs::symlink(
+        dir.path().join("d/f.md"),
+        dir.path().join("top.md"),
+    )
+    .expect("link file");
+    std::os::unix::fs::symlink("d", dir.path().join("topdir")).expect("link dir");
+
+    // Traversal sees plain.md and d/f.md; both symlinks are skipped.
+    let output = cli()
+        .current_dir(dir.path())
+        .args(["check", "--json"])
+        .output()
+        .expect("run cli");
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report = json_report(&output);
+    assert_eq!(report["files_checked"], 2);
+    let paths: Vec<String> = report["findings"]
+        .as_array()
+        .expect("findings array")
+        .iter()
+        .map(|finding| finding["path"].as_str().expect("path").to_string())
+        .collect();
+    assert_eq!(paths, vec!["d/f.md".to_string()]);
+
+    // An explicit symlink path is followed and keeps the supplied name.
+    let output = cli()
+        .current_dir(dir.path())
+        .args(["check", "--json", "top.md"])
+        .output()
+        .expect("run cli");
+    assert!(output.status.success());
+    let report = json_report(&output);
+    assert_eq!(report["files_checked"], 1);
+    assert_eq!(report["findings"][0]["path"], "top.md");
+}
+
+#[test]
+fn check_stdin_line_numbers_survive_crlf_and_missing_final_newline() {
+    // CRLF line endings: \r is stripped, line numbers still count lines.
+    let output = cli()
+        .args(["check", "--stdin", "--json"])
+        .write_stdin("clean\r\n__TOPIC__.example.violation hit\r\n")
+        .output()
+        .expect("run cli");
+    assert!(output.status.success());
+    let report = json_report(&output);
+    assert_eq!(report["findings"][0]["line"], 2);
+
+    // No trailing newline: the final line is still scanned.
+    let output = cli()
+        .args(["check", "--stdin", "--json"])
+        .write_stdin("one\ntwo\n__TOPIC__.example.violation")
+        .output()
+        .expect("run cli");
+    assert!(output.status.success());
+    let report = json_report(&output);
+    assert_eq!(report["findings"][0]["line"], 3);
+
+    // Empty document: one checked file, no findings.
+    let output = cli()
+        .args(["check", "--stdin", "--json"])
+        .write_stdin("")
+        .output()
+        .expect("run cli");
+    assert!(output.status.success());
+    let report = json_report(&output);
+    assert_eq!(report["files_checked"], 1);
+    assert!(report["findings"]
+        .as_array()
+        .expect("findings array")
+        .is_empty());
+}
+
+#[test]
 fn check_strict_fails_on_findings() {
     let dir = repo(&[("clean.md", "clean\n")]);
     let output = cli()

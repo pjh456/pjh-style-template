@@ -134,6 +134,16 @@ fn initialize_reports_identity_and_capabilities() {
 }
 
 #[test]
+fn string_ids_are_echoed_back() {
+    let dir = TempDir::new().expect("temp dir");
+    let mut s = Session::new(dir.path());
+    s.send(json!({"jsonrpc": "2.0", "id": "abc-123", "method": "ping"}));
+    let resp = s.read();
+    assert_eq!(resp["id"], "abc-123");
+    assert_eq!(resp["result"], json!({}));
+}
+
+#[test]
 fn tools_list_covers_check_and_rules() {
     let dir = TempDir::new().expect("temp dir");
     let mut s = Session::new(dir.path());
