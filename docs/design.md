@@ -165,7 +165,9 @@ impl Context {
 }
 ```
 
-`Context::from_paths` is deterministic: files are sorted by display path.
+`Context::from_paths` is deterministic: files are sorted by display
+path, and a display path loaded more than once (repeated or overlapping
+explicit paths) is kept once.
 `Context` and `SourceFile` must stay constructible without the CLI so tests and
 future MCP/merged tools can call them directly.
 

@@ -84,6 +84,10 @@ impl Context {
                 anyhow::bail!("path is neither a file nor a directory: {}", path.display());
             }
         }
+        // Repeated or overlapping explicit paths must not load the same
+        // display path twice; keep the first occurrence.
+        let mut seen = std::collections::HashSet::new();
+        files.retain(|file| seen.insert(file.path().to_string_lossy().into_owned()));
         files.sort_by(|left, right| left.path.cmp(&right.path));
         Ok(Context { files })
     }
@@ -239,6 +243,30 @@ mod tests {
         let skipped = dir.path().join("gen/skip.md");
         let ctx = Context::from_paths(&[skipped], &options).expect("load explicit file");
         assert_eq!(ctx.files().len(), 1);
+    }
+
+    #[test]
+    fn from_paths_dedupes_repeated_and_overlapping_explicit_paths() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        fs::write(dir.path().join("a.md"), "a").expect("write a");
+        fs::write(dir.path().join("b.md"), "b").expect("write b");
+        let a = dir.path().join("a.md");
+        let ctx = Context::from_paths(
+            &[
+                a.clone(),
+                a.clone(),
+                dir.path().to_path_buf(),
+                dir.path().to_path_buf(),
+            ],
+            &LoadOptions::default(),
+        )
+        .expect("load paths");
+        let paths: Vec<String> = ctx
+            .files()
+            .iter()
+            .map(|file| file.path().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(paths.len(), 2, "paths: {paths:?}");
     }
 
     #[test]
