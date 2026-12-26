@@ -30,6 +30,7 @@ try:
 except ModuleNotFoundError:  # Python < 3.11, e.g. the macOS system python3
     tomllib = None
 
+TABLE_RE = re.compile(r"^\[([A-Za-z0-9_.-]+)\]\s*(?:#.*)?$")
 text = open("cli/Cargo.toml", encoding="utf-8").read()
 version = None
 if tomllib is not None:
@@ -37,12 +38,12 @@ if tomllib is not None:
 else:
     in_package = False
     for line in text.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("["):
-            in_package = stripped == "[package]"
+        table = TABLE_RE.match(line)
+        if table:
+            in_package = table.group(1) == "package"
             continue
         if in_package:
-            match = re.match(r'^version\s*=\s*"([^"]*)"', stripped)
+            match = re.match(r'^version\s*=\s*"([^"]*)"', line.strip())
             if match:
                 version = match.group(1)
                 break
@@ -61,31 +62,7 @@ if [[ $old == "$new" ]]; then
 fi
 
 python3 - "$old" "$new" <<'PY'
-import pathlib
-import sys
-
-old, new = sys.argv[1], sys.argv[2]
-path = pathlib.Path("cli/Cargo.toml")
-lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
-old_line = f'version = "{old}"'
-new_line = f'version = "{new}"'
-in_package = False
-done = False
-for index, line in enumerate(lines):
-    stripped = line.strip()
-    if stripped.startswith("["):
-        in_package = stripped == "[package]"
-        continue
-    if in_package and not done and line.startswith(old_line):
-        lines[index] = new_line + line[len(old_line):]
-        done = True
-if not done:
-    print(f"bump-version: no [package] {old_line} line in cli/Cargo.toml", file=sys.stderr)
-    raise SystemExit(1)
-path.write_text("".join(lines), encoding="utf-8")
-PY
-
-python3 - "$new" <<'PY'
+import os
 import pathlib
 import re
 import sys
@@ -95,48 +72,79 @@ try:
 except ModuleNotFoundError:  # Python < 3.11, e.g. the macOS system python3
     tomllib = None
 
-new = sys.argv[1]
-text = open("cli/Cargo.toml", encoding="utf-8").read()
+TABLE_RE = re.compile(r"^\[([A-Za-z0-9_.-]+)\]\s*(?:#.*)?$")
+old, new = sys.argv[1], sys.argv[2]
+manifest = pathlib.Path("cli/Cargo.toml")
+lockfile = pathlib.Path("cli/Cargo.lock")
+manifest_text = manifest.read_text(encoding="utf-8")
+
+version = None
+name = None
 if tomllib is not None:
-    name = tomllib.loads(text)["package"]["name"]
+    package = tomllib.loads(manifest_text).get("package") or {}
+    version = package.get("version")
+    name = package.get("name")
 else:
-    name = None
     in_package = False
-    for line in text.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("["):
-            in_package = stripped == "[package]"
+    for line in manifest_text.splitlines():
+        table = TABLE_RE.match(line)
+        if table:
+            in_package = table.group(1) == "package"
             continue
-        if in_package:
-            match = re.match(r'^name\s*=\s*"([^"]*)"', stripped)
+        if not in_package:
+            continue
+        if version is None:
+            match = re.match(r'^version\s*=\s*"([^"]*)"', line.strip())
+            if match:
+                version = match.group(1)
+        if name is None:
+            match = re.match(r'^name\s*=\s*"([^"]*)"', line.strip())
             if match:
                 name = match.group(1)
-                break
-path = pathlib.Path("cli/Cargo.lock")
-text = path.read_text(encoding="utf-8")
+if version != old:
+    print(f"bump-version: expected {old}, found {version}", file=sys.stderr)
+    raise SystemExit(1)
+if not isinstance(name, str) or not name:
+    print("bump-version: cli/Cargo.toml has no [package] name", file=sys.stderr)
+    raise SystemExit(1)
+
+lines = manifest_text.splitlines(keepends=True)
+in_package = False
+done = False
+version_re = re.compile(r'^(\s*version\s*=\s*)"[^"]*"')
+for index, line in enumerate(lines):
+    table = TABLE_RE.match(line)
+    if table:
+        in_package = table.group(1) == "package"
+        continue
+    if in_package and not done:
+        match = version_re.match(line)
+        if match:
+            lines[index] = line[: match.end(1)] + f'"{new}"' + line[match.end() :]
+            done = True
+if not done:
+    print("bump-version: no [package] version line in cli/Cargo.toml", file=sys.stderr)
+    raise SystemExit(1)
+new_manifest = "".join(lines)
+
+lock_text = lockfile.read_text(encoding="utf-8")
 pattern = re.compile(
     r'(\[\[package\]\]\r?\nname = "' + re.escape(name) + r'"\r?\nversion = )"[^"]*"'
 )
-found = pattern.findall(text)
+found = pattern.findall(lock_text)
 if len(found) != 1:
     print(
         f"bump-version: expected one root package block for {name}, found {len(found)}",
         file=sys.stderr,
     )
     raise SystemExit(1)
-path.write_text(pattern.sub(rf'\1"{new}"', text), encoding="utf-8")
-PY
+new_lock = pattern.sub(rf'\1"{new}"', lock_text)
 
-python3 - "$old" "$new" <<'PY'
-import pathlib
-import re
-import sys
-
-old, new = sys.argv[1], sys.argv[2]
-pattern = re.compile(rf"(?<![\w.])v?{re.escape(old)}(?![\w.])")
+doc_pattern = re.compile(rf"(?<![\w.])v?{re.escape(old)}(?![\w.])")
 marker = "docs-drift: historical-version"
-for name in ("SKILL.md", "README.md", "install.sh"):
-    path = pathlib.Path(name)
+new_docs = {}
+for doc_name in ("SKILL.md", "README.md", "install.sh"):
+    path = pathlib.Path(doc_name)
     if not path.is_file():
         continue
     lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
@@ -144,7 +152,7 @@ for name in ("SKILL.md", "README.md", "install.sh"):
     for index, line in enumerate(lines):
         if marker in line:
             continue
-        replaced, count = pattern.subn(
+        replaced, count = doc_pattern.subn(
             lambda match: ("v" if match.group(0).startswith("v") else "") + new,
             line,
         )
@@ -152,7 +160,15 @@ for name in ("SKILL.md", "README.md", "install.sh"):
             lines[index] = replaced
             changed = True
     if changed:
-        path.write_text("".join(lines), encoding="utf-8")
+        new_docs[path] = "".join(lines)
+
+writes = [(manifest, new_manifest), (lockfile, new_lock), *new_docs.items()]
+for path, _ in writes:
+    if not path.is_file() or not os.access(path, os.W_OK):
+        print(f"bump-version: {path} is not writable", file=sys.stderr)
+        raise SystemExit(1)
+for path, text in writes:
+    path.write_text(text, encoding="utf-8")
 PY
 
 if ! python3 scripts/check-docs.py --check; then

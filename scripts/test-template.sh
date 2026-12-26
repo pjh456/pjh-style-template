@@ -447,8 +447,41 @@ if [[ $bad_bump_code -ne 2 ]]; then
   exit 1
 fi
 
+cp cli/Cargo.toml "$tmp/Cargo.toml.compact"
+python3 - <<'PY'
+from pathlib import Path
+path = Path("cli/Cargo.toml")
+text = path.read_text(encoding="utf-8")
+path.write_text(text.replace('version = "0.1.0"', 'version="0.1.0"'), encoding="utf-8")
+PY
+bash scripts/bump-version.sh 0.1.1 >/dev/null
+grep -Eq '^version="0.1.1"' cli/Cargo.toml
+
+cp cli/Cargo.lock "$tmp/Cargo.lock.root"
+python3 - <<'PY'
+from pathlib import Path
+path = Path("cli/Cargo.lock")
+text = path.read_text(encoding="utf-8")
+head, marker, rest = text.partition("[[package]]\n")
+block, marker, tail = rest.partition("[[package]]\n")
+path.write_text(
+    head + marker + block + marker + block + tail,
+    encoding="utf-8",
+)
+PY
+set +e
+bash scripts/bump-version.sh 0.1.2 >"$tmp/atomic.out" 2>"$tmp/atomic.err"
+atomic_code=$?
+set -e
+if [[ $atomic_code -ne 1 ]] || ! grep -q 'one root package block' "$tmp/atomic.err"; then
+  echo "test-template: duplicate root lock did not fail bump (code $atomic_code)" >&2
+  exit 1
+fi
+grep -Eq '^version="0.1.1"' cli/Cargo.toml
+cp "$tmp/Cargo.lock.root" cli/Cargo.lock
+
 bash scripts/bump-version.sh 0.2.0 >/dev/null
-grep -q '^version = "0.2.0"' cli/Cargo.toml
+grep -Eq '^version="0.2.0"' cli/Cargo.toml
 if ! grep -A1 '^name = "pjh-document-cli"$' cli/Cargo.lock | grep -q '^version = "0.2.0"$'; then
   echo "test-template: Cargo.lock root version was not bumped" >&2
   exit 1

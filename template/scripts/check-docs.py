@@ -28,6 +28,7 @@ SEMVER = r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?"
 TOKEN_RE = re.compile(rf"(?<![0-9A-Za-z])v?{SEMVER}\b")
 PACKAGE_VERSION_RE = re.compile(rf"^{SEMVER}$")
 MIN_GATE_RE = re.compile(rf"require\s+--min\s+v?{SEMVER}")
+TABLE_RE = re.compile(r"^\[([A-Za-z0-9_.-]+)\]\s*(?:#.*)?$")
 
 
 def fail_tool(message: str) -> None:
@@ -71,12 +72,12 @@ def run_rules_markdown(binary: str | None, manifest: Path) -> str:
 def scan_package_version(text: str) -> str | None:
     in_package = False
     for line in text.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("["):
-            in_package = stripped == "[package]"
+        table = TABLE_RE.match(line)
+        if table:
+            in_package = table.group(1) == "package"
             continue
         if in_package:
-            match = re.match(r'^version\s*=\s*"([^"]*)"', stripped)
+            match = re.match(r'^version\s*=\s*"([^"]*)"', line.strip())
             if match:
                 return match.group(1)
     return None
