@@ -4,7 +4,8 @@ set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/pjh-style-template.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT
+fake_server=""
+trap 'kill "${fake_server:-}" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 
 bash -n "$root/scripts/new-skill.sh"
 bash -n "$root/scripts/test-template.sh"
@@ -131,6 +132,45 @@ cargo test --manifest-path cli/Cargo.toml --all-targets --locked
 cargo build --manifest-path cli/Cargo.toml --locked
 
 bin="$tmp/pjh-document-style/cli/target/debug/pjh-document-cli"
+
+# Installer smoke: serve a fake release and install the built binary.
+fake_target=
+case $(uname -s)/$(uname -m) in
+  Linux/x86_64 | Linux/amd64) fake_target=x86_64-unknown-linux-gnu ;;
+  Linux/aarch64 | Linux/arm64) fake_target=aarch64-unknown-linux-gnu ;;
+  Darwin/x86_64) fake_target=x86_64-apple-darwin ;;
+  Darwin/arm64 | Darwin/aarch64) fake_target=aarch64-apple-darwin ;;
+  *)
+    echo "test-template: no fake release target for $(uname -s)/$(uname -m)" >&2
+    exit 1
+    ;;
+esac
+fake_stage="pjh-document-cli-v9.9.9-$fake_target"
+mkdir -p "$tmp/fake-rel/v9.9.9/$fake_stage"
+cp "$bin" "$tmp/fake-rel/v9.9.9/$fake_stage/pjh-document-cli"
+(
+  cd "$tmp/fake-rel/v9.9.9"
+  tar -czf "$fake_stage.tar.gz" "$fake_stage"
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$fake_stage.tar.gz" >"$fake_stage.tar.gz.sha256"
+  else
+    shasum -a 256 "$fake_stage.tar.gz" >"$fake_stage.tar.gz.sha256"
+  fi
+)
+fake_port=$((RANDOM % 20000 + 20000))
+python3 -m http.server "$fake_port" --bind 127.0.0.1 \
+  --directory "$tmp/fake-rel" >/dev/null 2>&1 &
+fake_server=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  curl -fsS -o /dev/null "http://127.0.0.1:$fake_port/" 2>/dev/null && break
+  sleep 0.5
+done
+PJH_RELEASE_BASE="http://127.0.0.1:$fake_port" PJH_VERSION=9.9.9 \
+  sh install.sh --bin-dir "$tmp/inst-bin"
+if [[ ! -x "$tmp/inst-bin/pjh-document-cli" ]]; then
+  echo "test-template: installer did not place the binary" >&2
+  exit 1
+fi
 # The example rule's panic sentinel lives in cli/src, so a root check over
 # the generated sources panics the rule; shape-check a fixture instead.
 printf 'shape probe\n' > shape.md
