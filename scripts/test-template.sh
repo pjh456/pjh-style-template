@@ -393,7 +393,6 @@ import re
 import sys
 
 first, second = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-shared = ["lib.rs", "main.rs", "context.rs", "config.rs", "report.rs", "format.rs", "mcp.rs"]
 
 def normalize(path: pathlib.Path, skill: str, cli: str, crate: str, topic: str) -> str:
     text = path.read_text(encoding="utf-8")
@@ -404,13 +403,41 @@ def normalize(path: pathlib.Path, skill: str, cli: str, crate: str, topic: str) 
     text = re.sub(rf"{re.escape(topic)}\.(?=[a-z])", "TOPIC.", text)
     text = text.replace(f'\\"{topic}\\"', f'\\"TOPIC\\"')
     text = text.replace(f'"{topic}"', '"TOPIC"')
-    return text
+    text = text.replace(f'\\"{topic}.', f'\\"TOPIC.')
+    text = text.replace(f'"{topic}.', '"TOPIC.')
+    # The self-test bumps the first repo's version; pin it out of the diff.
+    match = re.search(r'^version = "[^"]+"', text, re.M)
+    if match:
+        text = text[: match.start()] + 'version = "VER"' + text[match.end() :]
+    # rustfmt wraps on pre-normalization line width, so topic length leaks
+    # into indentation and line breaks; compare with whitespace removed.
+    return re.sub(r"\s+", "", text)
 
-for name in shared:
-    left = normalize(first / "cli" / "src" / name, "pjh-document-style", "pjh-document-cli", "pjh_document_cli", "document")
-    right = normalize(second / "cli" / "src" / name, "pjh-commit-style", "pjh-commit-cli", "pjh_commit_cli", "commit")
-    if left != right:
-        raise SystemExit(f"test-template: shared contract file drifted: cli/src/{name}")
+def collect(root: pathlib.Path, skill: str, cli: str, crate: str, topic: str) -> dict:
+    files = {}
+    for path in sorted(root.rglob("*")):
+        rel = path.relative_to(root)
+        parts = rel.parts
+        if parts[0] != "cli" or not path.is_file():
+            continue
+        if len(parts) == 2:
+            if parts[1] != "Cargo.toml":
+                continue
+        elif parts[1] not in ("src", "tests"):
+            continue
+        # The example rule is topic-specific by design.
+        if rel.as_posix() == "cli/src/rules/example.rs":
+            continue
+        files[rel.as_posix()] = normalize(path, skill, cli, crate, topic)
+    return files
+
+left = collect(first, "pjh-document-style", "pjh-document-cli", "pjh_document_cli", "document")
+right = collect(second, "pjh-commit-style", "pjh-commit-cli", "pjh_commit_cli", "commit")
+if sorted(left) != sorted(right):
+    raise SystemExit(f"test-template: cli file sets drifted: {sorted(set(left) ^ set(right))}")
+for name in sorted(left):
+    if left[name] != right[name]:
+        raise SystemExit(f"test-template: shared contract file drifted: {name}")
 print("test-template: shared contract files are identical")
 PY
 
