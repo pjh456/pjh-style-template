@@ -70,12 +70,11 @@ done
 
 
 if [ -z "$version" ]; then
-  api="https://api.github.com/repos/$REPO/releases/latest"
-  version=$(curl -fsSL "$api" |
-    sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' |
-    head -n1)
+  latest_url="https://github.com/$REPO/releases/latest"
+  version=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$latest_url" |
+    sed 's|.*/tag/||')
   if [ -z "$version" ]; then
-    echo "install.sh: error: no release tag found at $api" >&2
+    echo "install.sh: error: no release tag found at $latest_url" >&2
     exit 1
   fi
 fi
