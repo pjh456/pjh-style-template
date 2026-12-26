@@ -65,9 +65,9 @@ fn render_github(report: &CheckReport) -> String {
             format!(
                 "::{level} file={path},line={line}::{message} [{code}]",
                 level = finding.severity.as_str(),
-                path = finding.path,
+                path = escape_github_param(&finding.path),
                 line = finding.line,
-                message = finding.message,
+                message = escape_github_message(&finding.message),
                 code = finding.code,
             )
         })
@@ -75,8 +75,65 @@ fn render_github(report: &CheckReport) -> String {
         .join("\n")
 }
 
+/// Escape a workflow-command message value: `%`, `\r`, and `\n` are
+/// percent-encoded so one finding stays one line.
+fn escape_github_message(text: &str) -> String {
+    escape_github(text, false)
+}
+
+/// Escape a workflow-command parameter value (`file=`): also encodes `:`
+/// and `,` so the parameter split survives odd paths.
+fn escape_github_param(text: &str) -> String {
+    escape_github(text, true)
+}
+
+fn escape_github(text: &str, params: bool) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '%' => out.push_str("%25"),
+            '\r' => out.push_str("%0D"),
+            '\n' => out.push_str("%0A"),
+            ':' if params => out.push_str("%3A"),
+            ',' if params => out.push_str("%2C"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
 /// Pretty-printed JSON array of rule metadata, the `rules --json` output.
 pub fn rules_json() -> anyhow::Result<String> {
     let metas: Vec<_> = rules().iter().map(|rule| rule.meta()).collect();
     serde_json::to_string_pretty(&metas).context("cannot serialize rules")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{report::Summary, Finding, Severity};
+
+    #[test]
+    fn github_output_escapes_message_and_path_values() {
+        let report = CheckReport {
+            schema_version: "1",
+            files_checked: 1,
+            summary: Summary {
+                errors: 1,
+                warnings: 0,
+            },
+            findings: vec![Finding {
+                code: "t.a.r".to_string(),
+                severity: Severity::Error,
+                path: "a,b:c.md".to_string(),
+                line: 2,
+                message: "x\ny%z\rw".to_string(),
+                fix: None,
+            }],
+        };
+        assert_eq!(
+            render_github(&report),
+            "::error file=a%2Cb%3Ac.md,line=2::x%0Ay%25z%0Dw [t.a.r]"
+        );
+    }
 }
