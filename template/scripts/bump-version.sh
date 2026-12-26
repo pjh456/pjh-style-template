@@ -24,11 +24,28 @@ cd "$root"
 old=$(python3 - <<'PY'
 import re
 import sys
-import tomllib
 
-with open("cli/Cargo.toml", "rb") as handle:
-    data = tomllib.load(handle)
-version = (data.get("package") or {}).get("version")
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python < 3.11, e.g. the macOS system python3
+    tomllib = None
+
+text = open("cli/Cargo.toml", encoding="utf-8").read()
+version = None
+if tomllib is not None:
+    version = (tomllib.loads(text).get("package") or {}).get("version")
+else:
+    in_package = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("["):
+            in_package = stripped == "[package]"
+            continue
+        if in_package:
+            match = re.match(r'^version\s*=\s*"([^"]*)"', stripped)
+            if match:
+                version = match.group(1)
+                break
 if not isinstance(version, str) or not re.match(
     r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$", version
 ):
@@ -72,15 +89,33 @@ python3 - "$new" <<'PY'
 import pathlib
 import re
 import sys
-import tomllib
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python < 3.11, e.g. the macOS system python3
+    tomllib = None
 
 new = sys.argv[1]
-with open("cli/Cargo.toml", "rb") as handle:
-    name = tomllib.load(handle)["package"]["name"]
+text = open("cli/Cargo.toml", encoding="utf-8").read()
+if tomllib is not None:
+    name = tomllib.loads(text)["package"]["name"]
+else:
+    name = None
+    in_package = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("["):
+            in_package = stripped == "[package]"
+            continue
+        if in_package:
+            match = re.match(r'^name\s*=\s*"([^"]*)"', stripped)
+            if match:
+                name = match.group(1)
+                break
 path = pathlib.Path("cli/Cargo.lock")
 text = path.read_text(encoding="utf-8")
 pattern = re.compile(
-    r'(\[\[package\]\]\nname = "' + re.escape(name) + r'"\nversion = )"[^"]*"'
+    r'(\[\[package\]\]\r?\nname = "' + re.escape(name) + r'"\r?\nversion = )"[^"]*"'
 )
 found = pattern.findall(text)
 if len(found) != 1:

@@ -14,8 +14,12 @@ import argparse
 import re
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python < 3.11, e.g. the macOS system python3
+    tomllib = None
 
 ROOT = Path(__file__).resolve().parents[1]
 HISTORICAL_MARKER = "docs-drift: historical-version"
@@ -60,13 +64,33 @@ def run_rules_markdown(binary: str | None, manifest: Path) -> str:
     return done.stdout
 
 
+def scan_package_version(text: str) -> str | None:
+    in_package = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("["):
+            in_package = stripped == "[package]"
+            continue
+        if in_package:
+            match = re.match(r'^version\s*=\s*"([^"]*)"', stripped)
+            if match:
+                return match.group(1)
+    return None
+
+
 def read_version(manifest: Path) -> str:
     try:
-        with manifest.open("rb") as handle:
-            data = tomllib.load(handle)
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        text = manifest.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
         fail_tool(f"cannot read {manifest}: {error}")
-    version = (data.get("package") or {}).get("version")
+    if tomllib is not None:
+        try:
+            data = tomllib.loads(text)
+        except tomllib.TOMLDecodeError as error:
+            fail_tool(f"cannot read {manifest}: {error}")
+        version = (data.get("package") or {}).get("version")
+    else:
+        version = scan_package_version(text)
     if not isinstance(version, str) or not PACKAGE_VERSION_RE.match(version):
         fail_tool(f"{manifest} has no semver [package] version")
     return version
