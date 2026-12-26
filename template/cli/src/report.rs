@@ -60,8 +60,14 @@ pub fn check_with_options(ctx: &Context, options: &CheckOptions) -> anyhow::Resu
             continue;
         }
         // check takes only shared references, so asserting unwind safety
-        // is sound here.
-        let produced = match catch_unwind(AssertUnwindSafe(|| rule.check(ctx))) {
+        // is sound here. The default panic hook prints extra stderr lines
+        // around the payload, so silence it for the catch and restore it
+        // after; the contained error line below is the only diagnostic.
+        let hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        let caught = catch_unwind(AssertUnwindSafe(|| rule.check(ctx)));
+        std::panic::set_hook(hook);
+        let produced = match caught {
             Ok(result) => result?,
             Err(payload) => {
                 anyhow::bail!(
