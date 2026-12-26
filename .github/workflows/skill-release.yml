@@ -32,11 +32,16 @@ jobs:
       - name: Tag matches CLI version
         run: |
           set -eu
-          version="$(sed -n 's/^version = "\(.*\)"/\1/p' "${{ inputs.cli_dir }}/Cargo.toml" | head -n1)"
-          if [ -z "$version" ]; then
-            echo "no version found in ${{ inputs.cli_dir }}/Cargo.toml" >&2
-            exit 1
-          fi
+          version="$(python3 - "${{ inputs.cli_dir }}/Cargo.toml" <<'PY'
+          import sys, tomllib
+          with open(sys.argv[1], "rb") as handle:
+              data = tomllib.load(handle)
+          version = (data.get("package") or {}).get("version")
+          if not isinstance(version, str) or not version:
+              sys.exit(f"error: no [package] version in {sys.argv[1]}")
+          print(version)
+          PY
+          )"
           if [ "v$version" != "${GITHUB_REF_NAME}" ]; then
             echo "tag ${GITHUB_REF_NAME} does not match ${{ inputs.cli_dir }}/Cargo.toml version v$version" >&2
             exit 1
