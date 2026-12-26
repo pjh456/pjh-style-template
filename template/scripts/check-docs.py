@@ -24,7 +24,7 @@ except ModuleNotFoundError:  # Python < 3.11, e.g. the macOS system python3
 ROOT = Path(__file__).resolve().parents[1]
 HISTORICAL_MARKER = "docs-drift: historical-version"
 SEMVER = r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?"
-TOKEN_RE = re.compile(rf"\bv?{SEMVER}\b")
+TOKEN_RE = re.compile(rf"(?<![0-9A-Za-z])v?{SEMVER}\b")
 PACKAGE_VERSION_RE = re.compile(rf"^{SEMVER}$")
 MIN_GATE_RE = re.compile(rf"require\s+--min\s+v?{SEMVER}")
 
