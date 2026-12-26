@@ -506,7 +506,7 @@ python3 scripts/check-docs.py --check --binary "$bin" >/dev/null
 
 # Shared contract drift guard: a second generated skill must produce the
 # same twelve shared files after name normalization: Cargo.toml, eight
-# src files, and three tests.
+# src files excluding rules/example.rs, and three tests.
 "$root/scripts/new-skill.sh" commit "$tmp/pjh-commit-style" >/dev/null
 python3 - "$tmp/pjh-document-style" "$tmp/pjh-commit-style" <<'PY'
 import pathlib
