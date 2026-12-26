@@ -496,7 +496,8 @@ grep -q 'v0.2.0' README.md
 python3 scripts/check-docs.py --check --binary "$bin" >/dev/null
 
 # Shared contract drift guard: a second generated skill must produce the
-# same seven shared source files after name normalization.
+# same twelve shared files after name normalization: Cargo.toml, eight
+# src files, and three tests.
 "$root/scripts/new-skill.sh" commit "$tmp/pjh-commit-style" >/dev/null
 python3 - "$tmp/pjh-document-style" "$tmp/pjh-commit-style" <<'PY'
 import pathlib
@@ -516,10 +517,19 @@ def normalize(path: pathlib.Path, skill: str, cli: str, crate: str, topic: str) 
     text = text.replace(f'"{topic}"', '"TOPIC"')
     text = text.replace(f'\\"{topic}.', f'\\"TOPIC.')
     text = text.replace(f'"{topic}.', '"TOPIC.')
-    # The self-test bumps the first repo's version; pin it out of the diff.
-    match = re.search(r'^version = "[^"]+"', text, re.M)
-    if match:
-        text = text[: match.start()] + 'version = "VER"' + text[match.end() :]
+    # The self-test bumps the first repo's version; pin only the Cargo
+    # version pins out of the diff, not version-like strings in sources.
+    if path.name == "Cargo.toml":
+        match = re.search(r'^version\s*=\s*"[^"]+"', text, re.M)
+        if match:
+            text = text[: match.start()] + 'version = "VER"' + text[match.end() :]
+    elif path.name == "Cargo.lock":
+        text = re.sub(
+            r'(\[\[package\]\]\r?\nname = "BIN"\r?\nversion = )"[^"]+"',
+            r'\1"VER"',
+            text,
+            count=1,
+        )
     # rustfmt wraps on pre-normalization line width, so topic length leaks
     # into indentation and line breaks; compare with whitespace removed.
     return re.sub(r"\s+", "", text)

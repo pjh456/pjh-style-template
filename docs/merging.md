@@ -166,8 +166,9 @@ shared contract; only rules, docs, and topic names differ.
 ### Rehearsal record (2026-12-25, `document` + `commit`)
 
 Ran the steps above with two temp skills, then deleted the temp
-directory. Results: the 7 shared source files were identical after
-name normalization; both CLIs built with `--locked`; JSON reports on one
+directory. Results: the 12 shared files (Cargo.toml, eight src files, and
+three tests) were identical after name normalization; both CLIs built with
+`--locked`; JSON reports on one
 two-sentinel fixture were identical after topic/line normalization; exit
 codes matched (clean 0, `--strict` 1, missing path 2); `rules.disable`
 and bad-config-version behavior matched; MCP responses were identical
@@ -175,7 +176,8 @@ after normalization; `scripts/test-template.sh` passed (56 tests).
 
 The shared-file diff of step 1 is now automated: `scripts/test-template.sh`
 generates a second skill (topic `commit`), normalizes the skill/bin/crate/
-topic names, and diffs the 7 shared source files on every run.
+topic names, and diffs the 12 shared files (Cargo.toml, eight src files,
+and three tests) on every run.
 
 ## Risks and boundaries
 
