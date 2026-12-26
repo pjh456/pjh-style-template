@@ -131,9 +131,10 @@ cargo test --manifest-path cli/Cargo.toml --all-targets --locked
 cargo build --manifest-path cli/Cargo.toml --locked
 
 bin="$tmp/pjh-document-style/cli/target/debug/pjh-document-cli"
-# Root check now finds sentinel text inside the generated cli/ sources, so
-# this smoke only asserts the report shape, not a clean exit under --strict.
-check_json=$("$bin" check --json)
+# The example rule's panic sentinel lives in cli/src, so a root check over
+# the generated sources panics the rule; shape-check a fixture instead.
+printf 'shape probe\n' > shape.md
+check_json=$("$bin" check --json shape.md)
 if ! python3 -c 'import json, sys; data = json.loads(sys.argv[1]); assert data["schema_version"] == "1"; assert isinstance(data["files_checked"], int); assert isinstance(data["summary"]["errors"], int) and isinstance(data["summary"]["warnings"], int); assert isinstance(data["findings"], list)' "$check_json" 2>/dev/null; then
   echo "test-template: check report is not valid JSON" >&2
   exit 1
@@ -382,5 +383,35 @@ cargo metadata --manifest-path cli/Cargo.toml --locked --no-deps --format-versio
 grep -q 'require --min 0.2.0' SKILL.md
 grep -q 'v0.2.0' README.md
 python3 scripts/check-docs.py --check --binary "$bin" >/dev/null
+
+# Shared contract drift guard: a second generated skill must produce the
+# same seven shared source files after name normalization.
+"$root/scripts/new-skill.sh" commit "$tmp/pjh-commit-style" >/dev/null
+python3 - "$tmp/pjh-document-style" "$tmp/pjh-commit-style" <<'PY'
+import pathlib
+import re
+import sys
+
+first, second = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+shared = ["lib.rs", "main.rs", "context.rs", "config.rs", "report.rs", "format.rs", "mcp.rs"]
+
+def normalize(path: pathlib.Path, skill: str, cli: str, crate: str, topic: str) -> str:
+    text = path.read_text(encoding="utf-8")
+    for old, new in [(skill, "SKILL"), (cli, "BIN"), (crate, "CRATE")]:
+        text = text.replace(old, new)
+    # Only topic-shaped tokens: dotted rule codes and standalone quoted
+    # strings (plain and TOML-escaped). English words in comments stay.
+    text = re.sub(rf"{re.escape(topic)}\.(?=[a-z])", "TOPIC.", text)
+    text = text.replace(f'\\"{topic}\\"', f'\\"TOPIC\\"')
+    text = text.replace(f'"{topic}"', '"TOPIC"')
+    return text
+
+for name in shared:
+    left = normalize(first / "cli" / "src" / name, "pjh-document-style", "pjh-document-cli", "pjh_document_cli", "document")
+    right = normalize(second / "cli" / "src" / name, "pjh-commit-style", "pjh-commit-cli", "pjh_commit_cli", "commit")
+    if left != right:
+        raise SystemExit(f"test-template: shared contract file drifted: cli/src/{name}")
+print("test-template: shared contract files are identical")
+PY
 
 echo "test-template: ok"
