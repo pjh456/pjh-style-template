@@ -29,10 +29,11 @@ const CHECK_KEYS: [&str; 8] = [
     "format",
 ];
 
-/// Run the server: one request per stdin line, one response per request.
-/// Lines are decoded lossily so one invalid UTF-8 byte becomes a parse
-/// error response instead of killing the session. A closed stdout pipe
-/// (e.g. `| head`) ends the session cleanly.
+/// Run the server: one message per stdin line, with batch messages
+/// answering each contained request. Lines are decoded lossily; only a
+/// structurally damaged result becomes a parse error, while invalid UTF-8
+/// alone does not end the session. A closed stdout pipe (e.g. `| head`)
+/// ends the session cleanly.
 pub fn run() -> anyhow::Result<()> {
     let stdin = std::io::stdin();
     let mut out = std::io::stdout();
