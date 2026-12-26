@@ -132,7 +132,6 @@ cargo test --manifest-path cli/Cargo.toml --all-targets --locked
 cargo build --manifest-path cli/Cargo.toml --locked
 
 bin="$tmp/pjh-document-style/cli/target/debug/pjh-document-cli"
-
 # Installer smoke: serve a fake release and install the built binary.
 fake_target=
 case $(uname -s)/$(uname -m) in
@@ -175,7 +174,7 @@ fi
 # the generated sources panics the rule; shape-check a fixture instead.
 printf 'shape probe\n' > shape.md
 check_json=$("$bin" check --json shape.md)
-if ! python3 -c 'import json, sys; data = json.loads(sys.argv[1]); assert data["schema_version"] == "1"; assert isinstance(data["files_checked"], int); assert isinstance(data["summary"]["errors"], int) and isinstance(data["summary"]["warnings"], int); assert isinstance(data["findings"], list)' "$check_json" 2>/dev/null; then
+if ! python3 -c 'import json, sys; data = json.loads(sys.argv[1]); assert data["schema_version"] == "1"; assert isinstance(data["files_checked"], int); assert isinstance(data["summary"]["errors"], int) and isinstance(data["summary"]["warnings"], int); assert isinstance(data["findings"], list)' "$check_json"; then
   echo "test-template: check report is not valid JSON" >&2
   exit 1
 fi
@@ -236,7 +235,15 @@ if [[ "$github" != *"::warning file=sentinel.md,line=2::example rule sentinel fo
 fi
 
 count_findings() {
-  "$bin" check --json "$@" sentinel.md | grep -c '"code":' || true
+  local out code
+  out=$("$bin" check --json "$@" sentinel.md 2>&1) && code=0 || code=$?
+  if [[ $code -ne 0 ]]; then
+    printf 'test-template: check failed (exit %s) for args %s: %s\n' \
+      "$code" "$*" "$out" >&2
+    printf '999999\n'
+    return 0
+  fi
+  printf '%s\n' "$out" | grep -c '"code":' || true
 }
 if [[ $(count_findings --only document) -ne 1 ]]; then
   echo "test-template: --only document did not keep the finding" >&2
