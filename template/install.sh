@@ -61,6 +61,13 @@ if [ -n "$version" ]; then
     *) version="v$version" ;;
   esac
 fi
+for tool in curl tar; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    echo "install.sh: error: $tool is required but not found" >&2
+    exit 1
+  fi
+done
+
 
 if [ -z "$version" ]; then
   api="https://api.github.com/repos/$REPO/releases/latest"
@@ -105,13 +112,6 @@ case $os in
     exit 1
     ;;
 esac
-
-for tool in curl tar; do
-  if ! command -v "$tool" >/dev/null 2>&1; then
-    echo "install.sh: error: $tool is required but not found" >&2
-    exit 1
-  fi
-done
 
 stage="$BIN_NAME-$version-$target"
 archive="$stage.tar.gz"
