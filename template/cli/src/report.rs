@@ -1,6 +1,9 @@
 //! Deterministic check report: rule filtering, metadata stamping, sorting,
 //! and summary counting. Kept free of CLI parsing so other tools can reuse it.
 
+use std::any::Any;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
 use serde::Serialize;
 
 use crate::context::Context;
@@ -47,7 +50,8 @@ pub fn check(ctx: &Context) -> anyhow::Result<CheckReport> {
 }
 
 /// Run the rules selected by `options`, stamp each finding with the rule
-/// metadata, sort findings, and count the summary.
+/// metadata, sort findings, and count the summary. A panicking rule is
+/// contained and reported as a rule error.
 pub fn check_with_options(ctx: &Context, options: &CheckOptions) -> anyhow::Result<CheckReport> {
     let mut findings = Vec::new();
     for rule in rules() {
@@ -55,7 +59,19 @@ pub fn check_with_options(ctx: &Context, options: &CheckOptions) -> anyhow::Resu
         if !selected(&meta, options) {
             continue;
         }
-        for mut finding in rule.check(ctx)? {
+        // check takes only shared references, so asserting unwind safety
+        // is sound here.
+        let produced = match catch_unwind(AssertUnwindSafe(|| rule.check(ctx))) {
+            Ok(result) => result?,
+            Err(payload) => {
+                anyhow::bail!(
+                    "rule {} panicked: {}",
+                    meta.code,
+                    panic_payload_text(&payload)
+                );
+            }
+        };
+        for mut finding in produced {
             finding.code = meta.code.to_string();
             finding.severity = meta.severity;
             findings.push(finding);
@@ -104,4 +120,15 @@ fn selected(meta: &RuleMeta, options: &CheckOptions) -> bool {
             .skip
             .iter()
             .all(|prefix| !meta.code.starts_with(prefix.as_str()))
+}
+
+/// Best-effort text of a panic payload for the contained-rule error.
+fn panic_payload_text(payload: &Box<dyn Any + Send>) -> String {
+    if let Some(text) = payload.downcast_ref::<&str>() {
+        (*text).to_string()
+    } else if let Some(text) = payload.downcast_ref::<String>() {
+        text.clone()
+    } else {
+        "no payload text".to_string()
+    }
 }

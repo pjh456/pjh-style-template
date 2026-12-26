@@ -224,6 +224,23 @@ fn check_strict_fails_on_findings() {
     assert_eq!(output.status.code(), Some(1));
 }
 
+#[test]
+fn check_rule_panic_exits_2_with_one_error_line() {
+    let dir = repo(&[("p.md", "x\n__TOPIC__.example.panic\n")]);
+    let output = cli()
+        .current_dir(dir.path())
+        .args(["check", "--json"])
+        .output()
+        .expect("run cli");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty(), "stdout must stay empty on error");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("error: rule __TOPIC__.example.rule panicked: example rule panic sentinel"),
+        "stderr: {stderr}"
+    );
+}
+
 fn sentinel_dir() -> TempDir {
     repo(&[("a.md", "clean\n__TOPIC__.example.violation one\n")])
 }

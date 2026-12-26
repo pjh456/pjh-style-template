@@ -322,6 +322,23 @@ fn invalid_calls_use_the_tool_error_channel() {
 }
 
 #[test]
+fn check_rule_panic_stays_a_tool_error_and_server_survives() {
+    let dir = TempDir::new().expect("temp dir");
+    let mut s = Session::new(dir.path());
+    let resp = s.call(
+        1,
+        "tools/call",
+        json!({"name": "check", "arguments": {"text": "__TOPIC__.example.panic\n"}}),
+    );
+    assert_eq!(resp["result"]["isError"], true, "{resp}");
+    let text = tool_text(&resp);
+    assert!(text.contains("panicked"), "{text}");
+    // The server keeps serving after a contained rule panic.
+    let resp = s.call(2, "ping", json!({}));
+    assert_eq!(resp["result"], json!({}));
+}
+
+#[test]
 fn check_formats_match_cli_output() {
     let dir = repo(&[("a.md", SENTINEL)]);
     let mut s = Session::new(dir.path());

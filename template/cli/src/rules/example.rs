@@ -18,6 +18,9 @@ impl Rule for ExampleRule {
         for file in ctx.files() {
             let path = file.path().to_string_lossy().replace('\\', "/");
             for (index, line) in file.text().lines().enumerate() {
+                if line.contains("__TOPIC__.example.panic") {
+                    panic!("example rule panic sentinel");
+                }
                 if line.contains("__TOPIC__.example.violation") {
                     findings.push(
                         Finding::new(path.clone(), index + 1, "example rule sentinel found")
