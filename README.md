@@ -33,7 +33,8 @@ GitHub Actions workflows that every generated skill calls.
   `pjh_document_cli`.
 - `scripts/test-template.sh` — generator self-test: aliases, generated
   layout, leftover placeholders, CLI tests, CLI smokes, docs drift,
-  and the version bump.
+  the version bump, and the shared contract file diff between two
+  generated skills.
 - `.github/workflows/skill-ci.yml` — reusable workflow: formatting,
   clippy, tests on Ubuntu/macOS/Windows, and a docs/version drift job.
 - `.github/workflows/skill-release.yml` — reusable workflow: verifies
