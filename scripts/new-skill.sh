@@ -28,8 +28,17 @@ dest=${2:-"$skill"}
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 template_dir=$(cd "$script_dir/../template" && pwd)
 
+cleanup_dest() {
+  if [[ -e "$dest/.git" ]]; then
+    find "$dest" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+  else
+    rm -rf "$dest"
+  fi
+}
+
 if [[ -e "$dest" ]]; then
-  if [[ ! -d "$dest" ]] || [[ -n "$(ls -A -- "$dest")" ]]; then
+  if [[ ! -d "$dest" ]] ||
+    [[ -n "$(find "$dest" -mindepth 1 -maxdepth 1 ! -name .git -print -quit)" ]]; then
     echo "new-skill: destination exists and is not empty: $dest" >&2
     exit 1
   fi
@@ -83,13 +92,13 @@ if leftovers:
     raise SystemExit(1)
 PY
 then
-  rm -rf "$dest"
+  cleanup_dest
   exit 1
 fi
 
 if command -v cargo >/dev/null 2>&1 && command -v rustfmt >/dev/null 2>&1; then
   if ! cargo fmt --manifest-path "$dest/cli/Cargo.toml" --all >/dev/null; then
-    rm -rf "$dest"
+    cleanup_dest
     exit 1
   fi
 fi
@@ -98,7 +107,7 @@ if command -v git >/dev/null 2>&1; then
   if ! git -C "$dest" init -q -b main; then
     if ! git -C "$dest" init -q ||
       ! git -C "$dest" symbolic-ref HEAD refs/heads/main; then
-      rm -rf "$dest"
+      cleanup_dest
       exit 1
     fi
   fi

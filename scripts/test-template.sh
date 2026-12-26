@@ -62,6 +62,10 @@ fi
 mkdir -p "$tmp/empty-dest"
 "$root/scripts/new-skill.sh" document-style "$tmp/empty-dest" >/dev/null
 assert_names "$tmp/empty-dest" pjh-document-style pjh-document-cli pjh_document_cli
+mkdir -p "$tmp/git-only/.git"
+printf 'ref: refs/heads/main\n' > "$tmp/git-only/.git/HEAD"
+"$root/scripts/new-skill.sh" reuse "$tmp/git-only" >/dev/null
+assert_names "$tmp/git-only" pjh-reuse-style pjh-reuse-cli pjh_reuse_cli
 "$root/scripts/new-skill.sh" pjh-pr "$tmp/pjh-pr" >/dev/null
 assert_names "$tmp/pjh-pr" pjh-pr-style pjh-pr-cli pjh_pr_cli
 
