@@ -48,7 +48,7 @@ shutil.copytree(
 )
 PY
 
-python3 - "$dest" "$topic" "$skill" "$cli" "$crate" <<'PY'
+if ! python3 - "$dest" "$topic" "$skill" "$cli" "$crate" <<'PY'
 import pathlib
 import sys
 
@@ -82,13 +82,26 @@ if leftovers:
     print("\n".join(leftovers), file=sys.stderr)
     raise SystemExit(1)
 PY
+then
+  rm -rf "$dest"
+  exit 1
+fi
 
 if command -v cargo >/dev/null 2>&1 && command -v rustfmt >/dev/null 2>&1; then
-  cargo fmt --manifest-path "$dest/cli/Cargo.toml" --all >/dev/null
+  if ! cargo fmt --manifest-path "$dest/cli/Cargo.toml" --all >/dev/null; then
+    rm -rf "$dest"
+    exit 1
+  fi
 fi
 
 if command -v git >/dev/null 2>&1; then
-  git -C "$dest" init -q -b main
+  if ! git -C "$dest" init -q -b main; then
+    if ! git -C "$dest" init -q ||
+      ! git -C "$dest" symbolic-ref HEAD refs/heads/main; then
+      rm -rf "$dest"
+      exit 1
+    fi
+  fi
 fi
 
 cat <<EOF
