@@ -207,6 +207,7 @@ fn check_walk_skips_default_dirs_and_non_utf8_files() {
     assert_eq!(json_report(&output)["files_checked"], 1);
 }
 
+#[cfg(unix)]
 #[test]
 fn check_walk_skips_symlinks_and_explicit_paths_follow_them() {
     let dir = TempDir::new().expect("temp dir");
