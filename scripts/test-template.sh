@@ -293,6 +293,33 @@ then
   exit 1
 fi
 
+# MCP check-key guard: mcp.rs CHECK_KEYS, the generated README argument
+# list, and the design doc argument list must stay the same set.
+python3 - "$root/docs/design.md" README.md cli/src/mcp.rs <<'PY'
+import pathlib
+import re
+import sys
+
+design = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+readme = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
+mcp_rs = pathlib.Path(sys.argv[3]).read_text(encoding="utf-8")
+
+keys = re.findall(
+    r'"([a-z]+)"',
+    re.search(r"CHECK_KEYS: \[&str; \d+\] = \[(.*?)\]", mcp_rs, re.S).group(1),
+)
+doc_keys = re.findall(
+    r"`([a-z]+)`",
+    re.search(r"optional args ((?:`[a-z]+`,?\s*)+)", readme).group(1),
+)
+design_keys = re.findall(r"([a-z]+)\?", re.search(r"args `\{([^}]*)\}", design).group(1))
+if keys != doc_keys or keys != design_keys:
+    raise SystemExit(
+        f"test-template: MCP check keys drifted: "
+        f"mcp={keys} readme={doc_keys} design={design_keys}"
+    )
+PY
+
 # Configuration: discovery disables rules (stdin too), --config replaces
 # discovery, and broken configs are exit-2 errors with no report.
 printf 'version = 1\n\n[rules]\ndisable = ["document"]\n' > .pjh-style.toml
