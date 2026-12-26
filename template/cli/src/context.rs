@@ -10,7 +10,8 @@ use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 /// Options for [`Context::from_paths`].
 #[derive(Debug, Clone, Default)]
 pub struct LoadOptions {
-    /// Glob patterns skipped during directory traversal. Explicit file
+    /// Glob patterns skipped during directory traversal; a matching
+    /// directory is pruned with its whole subtree. Explicit file
     /// arguments are always checked; invalid patterns fail the load.
     pub ignore: Vec<String>,
 }
@@ -123,6 +124,9 @@ fn collect_dir(
                 continue;
             }
             let child = join_display(prefix, &name);
+            if ignore.is_match(&child) {
+                continue;
+            }
             collect_dir(&path, child.as_str(), ignore, files)?;
         } else if file_type.is_file() {
             let display = join_display(prefix, &name);
