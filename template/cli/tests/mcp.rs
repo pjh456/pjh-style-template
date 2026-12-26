@@ -152,6 +152,7 @@ fn tools_list_covers_check_and_rules() {
     assert_eq!(check["path"]["type"], "string");
     assert_eq!(check["text"]["type"], "string");
     assert_eq!(check["name"]["type"], "string");
+    assert_eq!(check["config"]["type"], "string");
     assert_eq!(check["only"]["type"], "array");
     assert_eq!(check["skip"]["type"], "array");
     assert_eq!(check["strict"]["type"], "boolean");
@@ -228,6 +229,27 @@ fn check_path_reads_files_from_disk() {
     );
     let report: Value = serde_json::from_str(&tool_text(&resp)).expect("report json");
     assert_eq!(report["files_checked"], 1);
+}
+
+#[test]
+fn check_config_arg_replaces_discovery() {
+    let dir = repo(&[
+        (
+            ".pjh-style.toml",
+            "version = 1\n\n[rules]\ndisable = [\"__TOPIC__\"]\n",
+        ),
+        ("alt.toml", "version = 1\n"),
+        ("a.md", SENTINEL),
+    ]);
+    let mut s = Session::new(dir.path());
+    let resp = s.call(
+        1,
+        "tools/call",
+        json!({"name": "check", "arguments": {"config": "alt.toml"}}),
+    );
+    assert_eq!(resp["result"]["isError"], false, "{resp}");
+    let report: Value = serde_json::from_str(&tool_text(&resp)).expect("report json");
+    assert_eq!(report["summary"]["warnings"], 1);
 }
 
 #[test]

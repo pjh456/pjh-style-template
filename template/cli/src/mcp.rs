@@ -18,7 +18,16 @@ use crate::{check_with_options, CheckOptions, Config, Context, LoadOptions};
 const PROTOCOL_VERSION: &str = "2024-11-05";
 
 /// Tool argument keys accepted by `check`; anything else is a tool error.
-const CHECK_KEYS: [&str; 7] = ["path", "text", "name", "only", "skip", "strict", "format"];
+const CHECK_KEYS: [&str; 8] = [
+    "path",
+    "text",
+    "name",
+    "config",
+    "only",
+    "skip",
+    "strict",
+    "format",
+];
 
 /// Run the server: one request per stdin line, one response per request.
 pub fn run() -> anyhow::Result<()> {
@@ -79,7 +88,9 @@ fn tools() -> Value {
                             `path` (file or directory, relative to the server \
                             working directory) or in-memory `text`, never both; \
                             with neither, check '.'. `name` labels the text \
-                            document (default '<stdin>'). `only` and `skip` \
+                            document (default '<stdin>'). `config` loads that \
+                            config file instead of discovering \
+                            .pjh-style.toml. `only` and `skip` \
                             filter rules by code prefix, `strict` fails on \
                             warnings, and `format` selects human, json, or \
                             github output (default json). `isError` is true \
@@ -90,6 +101,7 @@ fn tools() -> Value {
                     "path": {"type": "string", "description": "File or directory to check; defaults to '.' when path and text are both absent."},
                     "text": {"type": "string", "description": "One in-memory document; conflicts with path."},
                     "name": {"type": "string", "description": "Logical path for the text document; default <stdin>; requires text."},
+                    "config": {"type": "string", "description": "Config file to load instead of discovering .pjh-style.toml from the working directory."},
                     "only": {"type": "array", "items": {"type": "string"}, "description": "Run only rules whose code starts with every prefix."},
                     "skip": {"type": "array", "items": {"type": "string"}, "description": "Skip rules whose code starts with any prefix."},
                     "strict": {"type": "boolean", "description": "Treat warnings as errors; default false."},
@@ -168,6 +180,13 @@ fn check_tool(args: &Value) -> anyhow::Result<(String, bool)> {
     let only = arg_prefixes(args, "only")?;
     let skip = arg_prefixes(args, "skip")?;
     let strict = arg_bool(args, "strict")?;
+    let config = match arg_str(args, "config")? {
+        Some(path) => Config::load(&path)?,
+        None => {
+            let cwd = std::env::current_dir().context("cannot resolve the working directory")?;
+            Config::discover(&cwd)?.unwrap_or_default()
+        }
+    };
     let format = match arg_str(args, "format")?.as_deref() {
         None => ReportFormat::Json,
         Some("human") => ReportFormat::Human,
@@ -176,8 +195,6 @@ fn check_tool(args: &Value) -> anyhow::Result<(String, bool)> {
         Some(other) => bail!("unknown format {other:?}, expected human, json, or github"),
     };
 
-    let cwd = std::env::current_dir().context("cannot resolve the working directory")?;
-    let config = Config::discover(&cwd)?.unwrap_or_default();
     let mut options = CheckOptions { only, skip };
     options.skip.extend(config.disable);
     let ctx = match &text {

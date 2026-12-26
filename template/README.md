@@ -76,11 +76,12 @@ __CLI_BIN__ rules --markdown
 library directly — no subprocess, one response line per request. Two
 tools:
 
-- `check`: optional args `path`, `text`, `name`, `only`, `skip`,
-  `strict`, `format`. Checks the file or directory at `path` (default
-  `.`, relative to the server working directory) or the in-memory
-  `text` labelled by `name` (default `<stdin>`); the two are mutually
-  exclusive. `format` defaults to `json`. The result is `isError: true`
+- `check`: optional args `path`, `text`, `name`, `config`, `only`,
+  `skip`, `strict`, `format`. Checks the file or directory at `path`
+  (default `.`, relative to the server working directory) or the
+  in-memory `text` labelled by `name` (default `<stdin>`); the two are
+  mutually exclusive. `config` loads one config file instead of
+  discovery. `format` defaults to `json`. The result is `isError: true`
   when the check fails (any error, or warnings under `strict`) or on
   tool/config/IO errors.
 - `rules`: no arguments; returns the rule metadata as a JSON array.
