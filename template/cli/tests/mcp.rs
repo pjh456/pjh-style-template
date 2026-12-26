@@ -162,6 +162,32 @@ fn tools_list_covers_check_and_rules() {
 }
 
 #[test]
+fn batch_requests_are_answered_per_item() {
+    let dir = TempDir::new().expect("temp dir");
+    let mut s = Session::new(dir.path());
+    // A batch mixing requests and notifications answers only the
+    // requests, one response line each.
+    s.send(json!([
+        {"jsonrpc": "2.0", "id": 1, "method": "ping"},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"jsonrpc": "2.0", "id": 2, "method": "ping"}
+    ]));
+    let first = s.read();
+    let second = s.read();
+    assert_eq!(first["id"], 1);
+    assert_eq!(first["result"], json!({}));
+    assert_eq!(second["id"], 2);
+    assert_eq!(second["result"], json!({}));
+
+    // An empty batch carries no requests and gets no response.
+    s.send(json!([]));
+    s.send(json!({"jsonrpc": "2.0", "id": 3, "method": "ping"}));
+    let resp = s.read();
+    assert_eq!(resp["id"], 3);
+    assert_eq!(resp["result"], json!({}));
+}
+
+#[test]
 fn notifications_get_no_response() {
     let dir = TempDir::new().expect("temp dir");
     let mut s = Session::new(dir.path());

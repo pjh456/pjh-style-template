@@ -47,6 +47,9 @@ pub fn run() -> anyhow::Result<()> {
 }
 
 /// One stdin line in, one response line out, or `None` for notifications.
+/// A JSON-RPC batch (array) is answered with one response line per
+/// contained request, joined with newlines; a batch without requests, or
+/// any other notification-only line, gets no response.
 fn handle_line(line: &str) -> Option<String> {
     let msg: Value = match serde_json::from_str(line) {
         Ok(value) => value,
@@ -56,7 +59,24 @@ fn handle_line(line: &str) -> Option<String> {
             )
         }
     };
-    // A message without an id is a notification and gets no response.
+    if let Value::Array(items) = msg {
+        let mut responses = Vec::new();
+        for item in items {
+            if let Some(text) = handle_message(item) {
+                responses.push(text);
+            }
+        }
+        if responses.is_empty() {
+            return None;
+        }
+        return Some(responses.join("\n"));
+    }
+    handle_message(msg)
+}
+
+/// One JSON-RPC message out, one response line, or `None` when the message
+/// carries no `id` (a notification).
+fn handle_message(msg: Value) -> Option<String> {
     let id = msg.get("id")?.clone();
     let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
     let params = msg.get("params").cloned().unwrap_or(json!({}));
