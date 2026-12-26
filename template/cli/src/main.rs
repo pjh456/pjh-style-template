@@ -1,5 +1,6 @@
 //! __CLI_BIN__ — CLI for __SKILL_NAME__.
 
+use std::cmp::Ordering;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -268,7 +269,9 @@ fn run_require(min: &str, json: bool) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let ok = actual >= required;
+    // Semver precedence ignores build metadata, so `--min 1.2.3+build`
+    // still passes against current 1.2.3.
+    let ok = actual.cmp_precedence(&required) != Ordering::Less;
     if json {
         let payload = serde_json::json!({ "current": current, "min": min, "ok": ok });
         emit(&payload.to_string());

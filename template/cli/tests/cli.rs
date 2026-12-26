@@ -567,6 +567,19 @@ fn require_gates_version() {
     assert_eq!(report["min"], "v0.1.0");
     assert_eq!(report["ok"], true);
 
+    // Build metadata does not affect the comparison.
+    let min_with_build = format!("{}+build.7", env!("CARGO_PKG_VERSION"));
+    let output = cli()
+        .args(["require", "--min", &min_with_build, "--json"])
+        .output()
+        .expect("run cli");
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(json_report(&output)["ok"], true);
+
     let output = cli()
         .args(["require", "--min", "99.0.0"])
         .output()
