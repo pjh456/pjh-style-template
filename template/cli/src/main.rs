@@ -172,8 +172,9 @@ fn load_config(path: Option<&Path>) -> anyhow::Result<Config> {
     }
 }
 
-/// Map the clap flags onto the library report format; `--json` wins over
-/// `--format`.
+/// Map the clap flags onto the library report format; clap rejects
+/// `--json` together with `--format`, so `format` only carries its
+/// default here.
 fn report_format(format: Format, json: bool) -> ReportFormat {
     match (json, format) {
         (true, _) | (false, Format::Json) => ReportFormat::Json,
