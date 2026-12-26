@@ -19,6 +19,10 @@ options:
   --bin-dir DIR   install directory; defaults to $PJH_BIN_DIR, then
                   $HOME/.local/bin
   -h, --help      show this help and exit
+
+environment:
+  PJH_RELEASE_BASE   release download base URL; defaults to the GitHub
+                     releases download URL for this repository
 EOF
 }
 
@@ -68,13 +72,13 @@ if [ -n "$version" ]; then
       ;;
   esac
 fi
+
 for tool in curl tar; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     echo "install.sh: error: $tool is required but not found" >&2
     exit 1
   fi
 done
-
 
 if [ -z "$version" ]; then
   latest_url="https://github.com/$REPO/releases/latest"
@@ -121,7 +125,7 @@ esac
 
 stage="$BIN_NAME-$version-$target"
 archive="$stage.tar.gz"
-base="https://github.com/$REPO/releases/download/$version"
+base=${PJH_RELEASE_BASE:-https://github.com/$REPO/releases/download}/$version
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

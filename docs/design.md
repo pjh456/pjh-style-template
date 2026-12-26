@@ -300,6 +300,8 @@ Generated repositories include `scripts/check-docs.py`:
 
 - Generated `install.sh` supports Linux/macOS x86_64/aarch64, `--version`,
   `--bin-dir`, checksum verification with `sha256sum` or `shasum -a 256`.
+  `PJH_RELEASE_BASE` overrides the release download base URL, which the
+  template self-test uses to install from a local fake release.
 - `scripts/bump-version.sh <semver>` updates catalog version references and
   runs the drift check.
 - Shared `skill-release.yml` verifies tag equals `Cargo.toml` version before
