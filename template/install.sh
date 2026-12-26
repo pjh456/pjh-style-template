@@ -60,6 +60,13 @@ if [ -n "$version" ]; then
     v*) ;;
     *) version="v$version" ;;
   esac
+  case $version in
+    v[0-9]*) ;;
+    *)
+      echo "install.sh: error: invalid version: $version" >&2
+      exit 2
+      ;;
+  esac
 fi
 for tool in curl tar; do
   if ! command -v "$tool" >/dev/null 2>&1; then
