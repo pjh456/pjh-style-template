@@ -11,8 +11,8 @@ Do not merge or extract a shared core prematurely. Generated repositories
 stay self-contained until one of these triggers fires:
 
 - Two or more skills need the same non-rule change, meaning an edit to the
-  shared contract files (`report.rs`, `format.rs`, `context.rs`,
-  `config.rs`, `mcp.rs`, `main.rs`) that is not about rules.
+  shared contract files (`lib.rs`, `report.rs`, `format.rs`,
+  `context.rs`, `config.rs`, `mcp.rs`, `main.rs`) that is not about rules.
 - Config, MCP, or report contract duplication starts to hurt: drifted
   schemas, divergent exit codes, or copy-paste fixes across skills.
 - The unified skill is actually starting: one repo, one CLI, one skill

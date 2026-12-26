@@ -45,8 +45,9 @@ install.sh
 cli/
   Cargo.toml
   Cargo.lock
-  src/{lib.rs,main.rs,context.rs,rules/{mod.rs,example.rs}}
-  tests/cli.rs
+  src/{lib.rs,main.rs,context.rs,config.rs,format.rs,report.rs,mcp.rs,
+       rules/{mod.rs,example.rs}}
+  tests/{cli.rs,config.rs,mcp.rs}
 .github/workflows/{ci.yml,release.yml}
 ```
 
@@ -63,8 +64,9 @@ Exit codes:
 - `1`: check failed (errors, or any finding under `--strict`), or version gate
   failed.
 - `2`: invalid arguments, invalid config/version, IO/UTF-8 error, rule error,
-  or serialization error. These print one diagnostic line to stderr beginning
-  with `error: ` and never print a partial report.
+  or serialization error. Runtime errors print one diagnostic line to stderr
+  beginning with `error: ` and never print a partial report; clap argument
+  errors use clap's standard multi-line `error:` block.
 
 ### `check`
 
@@ -193,8 +195,10 @@ pub trait Rule: Sync {
 pub fn rules() -> &'static [&'static dyn Rule];
 ```
 
-- `lib.rs` exposes `pub mod context;` and `pub mod rules;` plus top-level
-  re-exports of `Context`, `LoadOptions`, `SourceFile`.
+- `lib.rs` exposes `pub mod` for `config`, `context`, `format`, `mcp`,
+  `report`, and `rules`, plus top-level re-exports of `Config`, `Context`,
+  `LoadOptions`, `SourceFile`, `ReportFormat`, `rules_json`, `check`,
+  `check_with_options`, `CheckOptions`, `CheckReport`, and `Summary`.
 - Rule codes are unique, non-empty, and use `<topic>.<area>.<rule>` naming.
 - `RuleMeta.severity` is the single source of truth. Rules build findings with
   `Finding::new(path, line, message)` (and optional `.with_fix("...")`); the
@@ -279,7 +283,7 @@ ignore = ["vendor/**", "*.generated.md"]
 disable = ["document.example"]
 ```
 
-- Unknown keys and invalid globs exit `2`.
+- Unknown keys, empty `rules.disable` entries, and invalid globs exit `2`.
 - `ignore` globs apply to directory traversal path display. A directory
   whose display path matches an ignore glob is pruned with its whole
   subtree; explicitly passed files are never pruned.
@@ -305,8 +309,10 @@ Generated repositories include `scripts/check-docs.py`:
 - `scripts/bump-version.sh <semver>` updates catalog version references and
   runs the drift check.
 - Shared `skill-release.yml` verifies tag equals `Cargo.toml` version before
-  building, builds with `--locked`, keeps staging outside `dist/`, uploads
-  only archive/checksum assets, and uses portable checksum tooling.
+  building, builds with `--locked`, stages the tree in a runner-temp
+  directory, writes the archive and its checksum into the repo-root `dist/`
+  (gitignored), uploads only those assets, and uses portable checksum
+  tooling.
 - Generated `SKILL.md` distinguishes missing CLI from outdated CLI and gives
   the exact install/upgrade command.
 
