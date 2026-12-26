@@ -30,15 +30,24 @@ const CHECK_KEYS: [&str; 8] = [
 ];
 
 /// Run the server: one request per stdin line, one response per request.
+/// Lines are decoded lossily so one invalid UTF-8 byte becomes a parse
+/// error response instead of killing the session.
 pub fn run() -> anyhow::Result<()> {
     let stdin = std::io::stdin();
     let mut out = std::io::stdout();
-    for line in stdin.lock().lines() {
-        let line = line?;
+    let mut input = stdin.lock();
+    let mut bytes = Vec::new();
+    loop {
+        bytes.clear();
+        if input.read_until(b'\n', &mut bytes)? == 0 {
+            break;
+        }
+        let line = String::from_utf8_lossy(&bytes);
+        let line = line.trim_end_matches(['\n', '\r']);
         if line.trim().is_empty() {
             continue;
         }
-        if let Some(text) = handle_line(&line) {
+        if let Some(text) = handle_line(line) {
             writeln!(out, "{text}")?;
             out.flush()?;
         }

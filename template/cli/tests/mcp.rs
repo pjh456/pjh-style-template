@@ -45,6 +45,12 @@ impl Session {
         stdin.flush().expect("flush line");
     }
 
+    fn send_bytes(&mut self, bytes: &[u8]) {
+        let stdin = self.stdin.as_mut().expect("stdin open");
+        stdin.write_all(bytes).expect("write bytes");
+        stdin.flush().expect("flush bytes");
+    }
+
     fn read(&mut self) -> Value {
         let mut line = String::new();
         self.reader.read_line(&mut line).expect("read line");
@@ -472,6 +478,26 @@ fn protocol_errors_and_blank_lines() {
     let resp = s.call(3, "nope", json!({}));
     assert_eq!(resp["error"]["code"], -32601);
     let resp = s.call(4, "ping", json!({}));
+    assert_eq!(resp["result"], json!({}));
+}
+
+#[test]
+fn bad_utf8_lines_answer_parse_errors_and_the_server_survives() {
+    let dir = TempDir::new().expect("temp dir");
+    let mut s = Session::new(dir.path());
+    s.send_bytes(b"\xff\xfe not json at all\n");
+    let resp = s.read();
+    assert_eq!(resp["id"], Value::Null);
+    assert_eq!(resp["error"]["code"], -32700);
+
+    // A lossily decoded line whose JSON structure survives is answered
+    // normally, and following requests keep working.
+    s.send_bytes(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"pi\xffng\"}\n");
+    let resp = s.read();
+    assert_eq!(resp["id"], 1);
+    assert_eq!(resp["error"]["code"], -32601);
+
+    let resp = s.call(2, "ping", json!({}));
     assert_eq!(resp["result"], json!({}));
 }
 
