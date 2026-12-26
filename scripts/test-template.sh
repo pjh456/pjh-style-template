@@ -168,6 +168,15 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
   curl -fsS -o /dev/null "http://127.0.0.1:$fake_port/" 2>/dev/null && break
   sleep 0.5
 done
+if ! kill -0 "$fake_server" 2>/dev/null; then
+  echo "test-template: fake server not ready (pid $fake_server exited)" >&2
+  exit 1
+fi
+if ! curl -fsS -o /dev/null \
+  "http://127.0.0.1:$fake_port/v9.9.9/$fake_stage.tar.gz.sha256" 2>/dev/null; then
+  echo "test-template: fake server not ready at $fake_port" >&2
+  exit 1
+fi
 PJH_RELEASE_BASE="http://127.0.0.1:$fake_port" PJH_VERSION=9.9.9 \
   sh install.sh --bin-dir "$tmp/inst-bin"
 if [[ ! -x "$tmp/inst-bin/pjh-document-cli" ]]; then
