@@ -130,7 +130,10 @@ Fold one generated skill into the unified repo:
 - Severity string values `error` and `warning`.
 - Findings sort order `(path, line, code, message)`.
 - Exit codes 0 (pass), 1 (check failed), 2 (argument/config/IO error).
+- A panicking rule is contained as a rule error: exit `2` on the CLI,
+  `isError: true` on MCP, server keeps serving.
 - Single-line `error: ` diagnostics on stderr for exit-2 failures.
+- GitHub output percent-escapes message and path values.
 - Config schema version 1 with `deny_unknown_fields`.
 - MCP `initialize`/`tools/list`/`tools/call` envelope and the tool
   error `isError` channel.
@@ -169,6 +172,10 @@ two-sentinel fixture were identical after topic/line normalization; exit
 codes matched (clean 0, `--strict` 1, missing path 2); `rules.disable`
 and bad-config-version behavior matched; MCP responses were identical
 after normalization; `scripts/test-template.sh` passed (56 tests).
+
+The shared-file diff of step 1 is now automated: `scripts/test-template.sh`
+generates a second skill (topic `commit`), normalizes the skill/bin/crate/
+topic names, and diffs the 7 shared source files on every run.
 
 ## Risks and boundaries
 

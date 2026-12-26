@@ -70,7 +70,7 @@ Exit codes:
 
 ```text
 __CLI_BIN__ check [PATH]... [--stdin] [--name <LOGICAL_PATH>]
-    [--strict] [--json] [--format human|json|github]
+    [--config <PATH>] [--strict] [--json] [--format human|json|github]
     [--only <PREFIX>]... [--skip <PREFIX>]...
 ```
 
@@ -106,7 +106,10 @@ __CLI_BIN__ check [PATH]... [--stdin] [--name <LOGICAL_PATH>]
     `checked N files: E error(s), W warning(s)`.
 - GitHub output: one workflow-command line per finding, no summary:
   `::error file=<path>,line=<line>::<message> [<code>]` or
-  `::warning file=<path>,line=<line>::<message> [<code>]`.
+  `::warning file=<path>,line=<line>::<message> [<code>]`. Message and
+  path are percent-escaped for workflow commands: `%` becomes `%25`,
+  `\r` becomes `%0D`, and `\n` becomes `%0A` in both; the path also
+  escapes `:` as `%3A` and `,` as `%2C`.
 - JSON output: pretty-printed `CheckReport` matching the schema below.
   Reports are printed even when the exit code is `1`.
 
@@ -197,11 +200,17 @@ pub fn rules() -> &'static [&'static dyn Rule];
   before sorting. Placeholder code/severity inside a raw finding never
   appears in a report.
 - Rule errors propagate as `anyhow::Error` and make the CLI exit `2`.
+- A panicking rule is contained: `check_with_options` catches the panic
+  per rule and reports it as a rule error naming the rule code and panic
+  payload. The CLI exits `2`; the MCP server answers `isError: true` and
+  keeps serving. The release profile must not set `panic = "abort"`.
 - `ExampleRule` is the test fixture rule: code `__TOPIC__.example.rule`,
   title `Example rule placeholder`, severity `Warning`. For each line
   containing the sentinel `__TOPIC__.example.violation`, it emits one finding
   with that line number (1-based), message `example rule sentinel found`,
-  and fix `remove the __TOPIC__.example.violation marker`.
+  and fix `remove the __TOPIC__.example.violation marker`. A line
+  containing `__TOPIC__.example.panic` panics with `example rule panic
+  sentinel` before the violation check.
 
 ## Report schema
 
@@ -269,7 +278,9 @@ disable = ["document.example"]
 ```
 
 - Unknown keys and invalid globs exit `2`.
-- `ignore` globs apply to directory traversal path display.
+- `ignore` globs apply to directory traversal path display. A directory
+  whose display path matches an ignore glob is pruned with its whole
+  subtree; explicitly passed files are never pruned.
 - Effective rule selection: matches `--only` if given, and matches neither
   `--skip` nor `rules.disable` prefixes.
 
@@ -300,7 +311,9 @@ Generated repositories include `scripts/check-docs.py`:
 `__CLI_BIN__ mcp` runs a stdio JSON-RPC 2.0 MCP server directly over the
 library, with no subprocess calls and no non-JSON-RPC stdout. Initial tools:
 
-- `check`: args `{path?, text?, name?, only?, skip?, strict?, format?}`.
+- `check`: args `{path?, text?, name?, config?, only?, skip?, strict?,
+  format?}`. `config` loads exactly that config file instead of
+  discovering `.pjh-style.toml` from the server working directory.
 - `rules`: no args, returns metadata JSON.
 
 Tool errors use `isError: true`; notifications receive no response.
