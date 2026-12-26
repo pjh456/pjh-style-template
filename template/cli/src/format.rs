@@ -40,14 +40,14 @@ fn render_human(report: &CheckReport) -> String {
     for finding in &report.findings {
         out.push_str(&format!(
             "{}:{}: {}: {} [{}]\n",
-            finding.path,
+            one_line(&finding.path),
             finding.line,
             finding.severity.as_str(),
-            finding.message,
+            one_line(&finding.message),
             finding.code
         ));
         if let Some(fix) = &finding.fix {
-            out.push_str(&format!("  fix: {fix}\n"));
+            out.push_str(&format!("  fix: {}\n", one_line(fix)));
         }
     }
     out.push_str(&format!(
@@ -55,6 +55,12 @@ fn render_human(report: &CheckReport) -> String {
         report.files_checked, report.summary.errors, report.summary.warnings
     ));
     out
+}
+
+/// Render one value as a single line: every `\n` becomes the visible `␊`
+/// glyph so one finding always stays on exactly one output line.
+fn one_line(text: &str) -> String {
+    text.replace('\n', "␊")
 }
 
 fn render_github(report: &CheckReport) -> String {
@@ -112,6 +118,31 @@ pub fn rules_json() -> anyhow::Result<String> {
 mod tests {
     use super::*;
     use crate::{report::Summary, Finding, Severity};
+
+    #[test]
+    fn human_output_keeps_each_finding_on_one_line() {
+        let report = CheckReport {
+            schema_version: "1",
+            files_checked: 1,
+            summary: Summary {
+                errors: 0,
+                warnings: 1,
+            },
+            findings: vec![Finding {
+                code: "t.a.r".to_string(),
+                severity: Severity::Warning,
+                path: "a\nb.md".to_string(),
+                line: 2,
+                message: "x\ny".to_string(),
+                fix: Some("fix\nline".to_string()),
+            }],
+        };
+        assert_eq!(
+            render_human(&report),
+            "a␊b.md:2: warning: x␊y [t.a.r]\n  fix: fix␊line\n\
+             checked 1 files: 0 error(s), 1 warning(s)"
+        );
+    }
 
     #[test]
     fn github_output_escapes_message_and_path_values() {

@@ -106,6 +106,8 @@ __CLI_BIN__ check [PATH]... [--stdin] [--name <LOGICAL_PATH>]
     `path:line: severity: message [code]`, followed by an indented
     `  fix: ...` line when a fix exists, then
     `checked N files: E error(s), W warning(s)`.
+  - `path`, `message`, and `fix` values render `\n` as `␊` so each
+    finding stays on exactly one line.
 - GitHub output: one workflow-command line per finding, no summary:
   `::error file=<path>,line=<line>::<message> [<code>]` or
   `::warning file=<path>,line=<line>::<message> [<code>]`. Message and
