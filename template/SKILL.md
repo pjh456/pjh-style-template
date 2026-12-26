@@ -20,7 +20,10 @@ being applied.
 3. **Apply the rules.** Use the template under `templates/` when the
    style produces text, and keep every rule from the reference.
 4. **Run the checks.** Run `__CLI_BIN__ check --strict` on the result
-   and fix every finding. `--json` is available for machine output.
+   and fix every finding. `--json` is available for machine output. A
+   checked line containing `__TOPIC__.example.panic` makes check exit
+   `2` with a rule panic error; delete the line or replace
+   `ExampleRule`.
 5. **Report.** Output only what the rules ask for and state which
    checks ran.
 
