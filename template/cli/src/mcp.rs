@@ -31,7 +31,8 @@ const CHECK_KEYS: [&str; 8] = [
 
 /// Run the server: one request per stdin line, one response per request.
 /// Lines are decoded lossily so one invalid UTF-8 byte becomes a parse
-/// error response instead of killing the session.
+/// error response instead of killing the session. A closed stdout pipe
+/// (e.g. `| head`) ends the session cleanly.
 pub fn run() -> anyhow::Result<()> {
     let stdin = std::io::stdin();
     let mut out = std::io::stdout();
@@ -48,8 +49,13 @@ pub fn run() -> anyhow::Result<()> {
             continue;
         }
         if let Some(text) = handle_line(line) {
-            writeln!(out, "{text}")?;
-            out.flush()?;
+            let written = writeln!(out, "{text}").and_then(|()| out.flush());
+            match written {
+                Ok(()) => {}
+                // A closed stdout pipe (e.g. `| head`) ends the session.
+                Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => return Ok(()),
+                Err(error) => return Err(error.into()),
+            }
         }
     }
     Ok(())

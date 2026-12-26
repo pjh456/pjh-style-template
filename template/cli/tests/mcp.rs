@@ -512,6 +512,28 @@ fn bad_utf8_lines_answer_parse_errors_and_the_server_survives() {
 }
 
 #[test]
+fn closed_stdout_pipe_shuts_the_server_down_cleanly() {
+    let dir = TempDir::new().expect("temp dir");
+    let mut child = Command::new(assert_cmd::cargo::cargo_bin("__CLI_BIN__"))
+        .arg("mcp")
+        .current_dir(dir.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn mcp server");
+    // Drop the reader before the first response: the write hits a closed
+    // pipe, which must end the session with exit 0, not an error.
+    drop(child.stdout.take());
+    let mut stdin = child.stdin.take().expect("stdin");
+    writeln!(stdin, r#"{{"jsonrpc":"2.0","id":1,"method":"ping"}}"#).expect("write ping");
+    stdin.flush().expect("flush ping");
+    drop(stdin);
+    let status = child.wait().expect("wait for server");
+    assert!(status.success(), "server exit: {status}");
+}
+
+#[test]
 fn eof_shuts_the_server_down_cleanly() {
     let dir = TempDir::new().expect("temp dir");
     let s = Session::new(dir.path());
