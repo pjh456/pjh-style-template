@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -38,7 +39,10 @@ def run_rules_markdown(binary: str | None, manifest: Path) -> str:
     if binary is not None:
         path = Path(binary)
         if not path.is_file():
-            fail_tool(f"binary not found: {binary}")
+            resolved = shutil.which(binary)
+            if resolved is None:
+                fail_tool(f"binary not found: {binary}")
+            path = Path(resolved)
         command = [str(path), "rules", "--markdown"]
     else:
         if not manifest.is_file():
