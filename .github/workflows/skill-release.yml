@@ -14,7 +14,7 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -34,8 +34,11 @@ jobs:
           set -eu
           version="$(python3 - "${{ inputs.cli_dir }}/Cargo.toml" <<'PY'
           import sys, tomllib
-          with open(sys.argv[1], "rb") as handle:
-              data = tomllib.load(handle)
+          try:
+              with open(sys.argv[1], "rb") as handle:
+                  data = tomllib.load(handle)
+          except (OSError, tomllib.TOMLDecodeError) as error:
+              sys.exit(f"error: cannot read {sys.argv[1]}: {error}")
           version = (data.get("package") or {}).get("version")
           if not isinstance(version, str) or not version:
               sys.exit(f"error: no [package] version in {sys.argv[1]}")
@@ -124,11 +127,14 @@ jobs:
             dist/*.zip
             dist/*.sha256
           if-no-files-found: error
+          overwrite: true
 
   release:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
