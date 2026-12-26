@@ -47,7 +47,12 @@ enum Command {
         #[arg(long)]
         stdin: bool,
         /// Logical path for the stdin document; requires --stdin.
-        #[arg(long, requires = "stdin", default_value = "<stdin>")]
+        #[arg(
+            long,
+            requires = "stdin",
+            conflicts_with = "paths",
+            default_value = "<stdin>"
+        )]
         name: String,
         /// Run only rules whose code starts with this prefix; repeatable.
         #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]

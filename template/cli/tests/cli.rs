@@ -149,6 +149,18 @@ fn check_stdin_flag_conflicts() {
         .output()
         .expect("run cli");
     assert_eq!(output.status.code(), Some(2));
+
+    // A logical name needs --stdin; positional paths conflict with it.
+    let output = cli()
+        .args([
+            "check",
+            "--name",
+            "x.md",
+            dir.path().join("a.md").to_str().unwrap(),
+        ])
+        .output()
+        .expect("run cli");
+    assert_eq!(output.status.code(), Some(2));
 }
 
 #[test]
