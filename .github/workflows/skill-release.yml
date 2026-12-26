@@ -76,6 +76,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: ${{ inputs.cli_dir }}
+      - name: Install musl tools
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
       - name: Build
         working-directory: ${{ inputs.cli_dir }}
         run: cargo build --release --locked --target ${{ matrix.target }}
