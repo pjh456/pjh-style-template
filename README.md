@@ -150,6 +150,8 @@ jobs:
 equals the `cli/Cargo.toml` version before any build starts; the six
 target jobs then build with `--locked`, stage each archive plus its
 SHA256 checksum outside the source tree, and upload only those assets.
+The verify parser requires Python 3.11+ `tomllib`; `check-docs.py` and
+`bump-version.sh` have a line-parsing fallback when it is unavailable.
 
 ### Private repository access
 

@@ -314,7 +314,9 @@ Generated repositories include `scripts/check-docs.py`:
   building, builds with `--locked`, stages the tree in a runner-temp
   directory, writes the archive and its checksum into the repo-root `dist/`
   (gitignored), uploads only those assets, and uses portable checksum
-  tooling.
+  tooling. Its version check uses Python 3.11+ `tomllib` and has no
+  fallback; `check-docs.py` and `bump-version.sh` fall back to line parsing
+  when `tomllib` is unavailable.
 - Generated `SKILL.md` distinguishes missing CLI from outdated CLI and gives
   the exact install/upgrade command.
 
